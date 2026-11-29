@@ -89,10 +89,14 @@ async function call(fetcher: typeof fetch, path: string, init?: RequestInit): Pr
 
 const SEND = { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' } as const;
 
-/** Turning Google unlock on: the account's key (made on the server the first time). Signed in only. */
+/**
+ * Turning Google unlock on: the account's key (made on the server the first time). Like unlocking, it needs a
+ * Google sign-in in the last 5 minutes (#197): 'needs-sign-in' otherwise.
+ */
 export async function turnOnGoogleUnlock(fetcher: typeof fetch = fetch): Promise<Uint8Array> {
   const res = await call(fetcher, '/api/unlock-key', SEND);
   if (res.status === 401) throw new GoogleUnlockError('needs-sign-in', 'Sign in with Google first (Account, above).');
+  if (res.status === 403) throw new GoogleUnlockError('needs-sign-in', 'For your safety, sign in with Google again, then turn on Google unlock within 5 minutes.');
   if (!res.ok) throw new GoogleUnlockError('unavailable', 'Couldn’t turn on Google unlock. Try again.');
   return keyFrom(res);
 }

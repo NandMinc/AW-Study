@@ -92,6 +92,7 @@ slides" and "M6: AI helper and quizzes":
 | Tasks draws its real layout first (the iPhone practice test's missed tap) | #186 | Nathan's Claude | the class order in `src/ui/TasksScreen.tsx`, a test in `tests/browsers/practice.spec.ts` | **Done** (this PR) |
 | Faster test runs, measured step by step | #192 | Nathan's Claude | `tests/browsers/fixtures.ts` (`fastKdf`, `realKdf`), the extra contexts in `backup.spec.ts`, `sync.spec.ts`, `scrollbar.spec.ts`, `lock.spec.ts`, `playwright.config.ts` (timing report), `package.json` `test`, new `tools/run-tests.mjs`, `tools/test-timing.mjs`, the commands table in `CLAUDE.md` | **Done** (this PR) |
 | Bug button: a drag lost to a link under it (the admin site's fix, copied) | #195 | Nathan's Claude | `public/bugreport.js` | **Done** (this PR) |
+| Sync: tighten Google unlock and sign-in state (from a review Nathan asked for) | #197 | Nathan's Claude | `sync/app.mjs`, `tests/sync/sync.test.mjs`, `turnOnGoogleUnlock` in `src/sync/client.ts`, `src/sync/GoogleUnlockSettings.tsx`, the Google part of `src/ui/SetupScreen.tsx`, `tests/browsers/google-unlock.spec.ts`, two parts of `docs/SECURITY.md` | **Done** (this PR). Needs honed-sync and site-honed deployed |
 
 ## Milestones
 
@@ -173,6 +174,12 @@ the "Test and publish" run on `main` to finish, then press Update.
   the app. v2 adds end-to-end encrypted sync.
 
 ## Log (newest first)
+
+- **Nov 28 (#197):** Sync server hardening. `POST /api/unlock-key` now needs a Google sign-in in the last 5 minutes
+  and records the hand-out, like `GET` (SECURITY.md "Google unlock"); Settings shows "Sign in with Google again" when
+  it's refused, setup signs in again by itself. `DELETE` stays possible without one (so the key can always be taken
+  away). Started sign-ins live in an HMAC-signed cookie instead of a 500-entry table in memory, which anyone could
+  fill to block sign-ins for 10 minutes. Each new test was checked to fail without its fix.
 
 - **Nov 28 (#195):** `public/bugreport.js` takes the admin site's fix: a mouse press on the beetle button now calls
   preventDefault, because with a link under it Chromium started dragging the link and cancelled the button's drag

@@ -43,7 +43,18 @@ export function SetupScreen({ onDone }: { onDone: () => void }) {
         window.location.assign(signInUrl(GOOGLE_SETUP_RETURN));
         return;
       }
-      setKeys(await makeKeys({ method: 'google', googleKey: await turnOnGoogleUnlock(), email: account.email }));
+      let googleKey: Uint8Array;
+      try {
+        googleKey = await turnOnGoogleUnlock();
+      } catch (err) {
+        // Signed in on this device, but not in the last 5 minutes (#197): sign in again, once
+        if (!back && err instanceof GoogleUnlockError && err.code === 'needs-sign-in') {
+          window.location.assign(signInUrl(GOOGLE_SETUP_RETURN));
+          return;
+        }
+        throw err;
+      }
+      setKeys(await makeKeys({ method: 'google', googleKey, email: account.email }));
       setStep('recovery');
     } catch (err) {
       setProblem(err instanceof Error ? err.message : String(err));

@@ -191,9 +191,37 @@ describe('signing in with Google', () => {
     expect(p.get('nonce')).not.toBe(p.get('state'));
     expect(p.get('code_challenge')).toMatch(/^[\w-]{43}$/);
     expect(p.has('prompt')).toBe(false);
-    // The state is also in a cookie for /api/auth/ only, so the sign-in can only finish in this browser
-    expect(b.jar.get(SIGNIN_COOKIE)).toBe(p.get('state'));
+    // The sign-in is kept in a signed cookie for /api/auth/ only, so it can only finish in this browser
+    const [body, mac] = b.jar.get(SIGNIN_COOKIE).split('.');
+    expect(JSON.parse(Buffer.from(body, 'base64url').toString())).toMatchObject({ state: p.get('state'), then: '/#/settings' });
+    expect(mac).toMatch(/^[\w-]{43}$/);
     expect(b.setCookies[0]).toMatch(/Path=\/api\/auth\/; HttpOnly; SameSite=Lax; Max-Age=600/);
+  });
+
+  it('keeps nothing on the server per started sign-in, so many unfinished ones never lock anyone out (#197)', async () => {
+    for (let i = 0; i < 600; i++) expect((await browser().go('/api/auth/google')).status).toBe(303);
+    const res = await signIn(browser(), NATHAN);
+    expect(res.status).toBe(303);
+    expect(res.headers.get('location')).toBe('/#/settings');
+  });
+
+  it('refuses a sign-in cookie that was changed or made up (#197)', async () => {
+    const b = browser();
+    const start = await b.go('/api/auth/google?then=%2F%23%2Fsettings');
+    const authorize = start.headers.get('location');
+    const state = new URL(authorize).searchParams.get('state');
+    const [body, mac] = b.jar.get(SIGNIN_COOKIE).split('.');
+    const sign = JSON.parse(Buffer.from(body, 'base64url').toString());
+    const forged = (changes, withMac = mac) => `${Buffer.from(JSON.stringify({ ...sign, ...changes })).toString('base64url')}.${withMac}`;
+    for (const cookie of [forged({ then: 'https://evil.example' }), forged({ at: clock.getTime() + 3_600_000 }), forged({}, 'A'.repeat(43)), `${body}`, `${body}.${mac}.x`, '']) {
+      b.jar.set(SIGNIN_COOKIE, cookie);
+      const res = await b.go(`/api/auth/callback?${new URLSearchParams({ code: google.approve(authorize, NATHAN), state })}`);
+      expect(res.status, cookie).toBe(400);
+      expect(b.jar.has(SESSION_COOKIE)).toBe(false);
+    }
+    // The untouched one still works
+    b.jar.set(SIGNIN_COOKIE, `${body}.${mac}`);
+    expect((await b.go(`/api/auth/callback?${new URLSearchParams({ code: google.approve(authorize, NATHAN), state })}`)).status).toBe(303);
   });
 
   it('signs in: makes the account, sets the session cookie, goes back where it started', async () => {
@@ -255,7 +283,7 @@ describe('signing in with Google', () => {
     const res = await victim.go(link);
     expect(res.status).toBe(400);
     expect(victim.jar.has(SESSION_COOKIE)).toBe(false);
-    // The same callback twice: the state is used up
+    // The same callback twice: Google's code is used up
     const b = browser();
     const first = await b.go('/api/auth/google');
     const state = new URL(first.headers.get('location')).searchParams.get('state');
@@ -552,14 +580,40 @@ describe('Google unlock (#101)', () => {
     await signIn(b, NATHAN, { fresh: true });
     expect((await (await b.go('/api/unlock-key')).json()).key).toBe(key);
 
+    // Turning it on counts as a time it was given out (#197), as do both fresh GETs
     const { uses } = await (await b.go('/api/unlock-uses')).json();
+    const before = new Date(clock.getTime() - RECENT_SIGN_IN_MS - 1000).toISOString();
     expect(uses).toEqual([
       { device: 'Safari on iPhone', at: clock.toISOString() },
-      { device: 'Safari on iPhone', at: new Date(clock.getTime() - RECENT_SIGN_IN_MS - 1000).toISOString() },
+      { device: 'Safari on iPhone', at: before },
+      { device: 'Safari on iPhone', at: before },
     ]);
     const stored = JSON.stringify(db.prepare('SELECT * FROM unlock_uses').all());
     expect(stored).not.toContain(key);
     expect(JSON.stringify(logs)).not.toContain(key);
+  });
+
+  it('a session without a fresh Google sign-in can neither get the key nor make one, but can turn it off (#197)', async () => {
+    // A key that exists: a stale session (a stolen cookie, say) is refused, and nothing is recorded
+    const b = browser();
+    await signIn(b, NATHAN);
+    const { key } = await (await b.send('POST', '/api/unlock-key')).json();
+    clock.setTime(clock.getTime() + RECENT_SIGN_IN_MS + 1000);
+    const stale = await b.send('POST', '/api/unlock-key');
+    expect(stale.status).toBe(403);
+    const answer = await stale.json();
+    expect(answer).toMatchObject({ needsSignIn: true });
+    expect(JSON.stringify(answer)).not.toContain(key);
+    expect(db.prepare('SELECT COUNT(*) AS n FROM unlock_uses').get().n).toBe(1); // only the fresh turning on
+    // No key yet: a stale session can't make one either (it would know the key you'd later turn on with)
+    const m = browser();
+    await signIn(m, MATT);
+    clock.setTime(clock.getTime() + RECENT_SIGN_IN_MS + 1000);
+    expect((await m.send('POST', '/api/unlock-key')).status).toBe(403);
+    expect(db.prepare('SELECT COUNT(*) AS n FROM unlock_keys').get().n).toBe(1);
+    // Turning it off needs no fresh sign-in: anyone afraid for their Google account can still take the key away
+    expect((await b.send('DELETE', '/api/unlock-key')).status).toBe(200);
+    expect(db.prepare('SELECT COUNT(*) AS n FROM unlock_keys').get().n).toBe(0);
   });
 
   it('turning it off deletes the key; turning it on again makes a new one', async () => {

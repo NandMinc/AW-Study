@@ -24,7 +24,7 @@
 //
 // Requests that change something must come from our own site (Origin) as JSON. Answers are never
 // cached. Logs are routes, statuses and times: never emails, tokens or codes.
-import { createHash, randomBytes, randomUUID, webcrypto } from 'node:crypto';
+import { createHash, createHmac, randomBytes, randomUUID, timingSafeEqual, webcrypto } from 'node:crypto';
 import { createReadStream, createWriteStream } from 'node:fs';
 import { mkdir, rename, rm, unlink } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -39,7 +39,6 @@ export const SESSION_IDLE_MS = 30 * DAY;
 export const SESSION_MAX_MS = 180 * DAY;
 export const RECENT_SIGN_IN_MS = 5 * 60_000;
 export const SIGN_IN_WAIT_MS = 10 * 60_000; // how long a started sign-in may take
-const MAX_PENDING = 500;
 const MAX_BODY = 16 * 1024;
 const MAX_CHANGES_BODY = 8 * 1024 * 1024; // POST /api/changes: up to MAX_BATCH changes
 export const MAX_BATCH = 500;
@@ -82,8 +81,33 @@ async function isP256Point(b64) {
  */
 export function createSync({ db, google, allowedEmails, appOrigin, filesDir, log = (line) => console.log(JSON.stringify(line)), now = () => new Date() }) {
   const allowed = new Set(allowedEmails.map((e) => e.trim().toLowerCase()).filter(Boolean));
-  const pending = new Map(); // state -> { nonce, verifier, then, at }
+  // A started sign-in (#197) lives only in its browser's cookie, signed with this key, so the server keeps
+  // nothing per sign-in (a table of them could be filled by anyone, locking everyone out). A new key each
+  // start: a restart only means a sign-in that was half-way through starts again.
+  const signinKey = randomBytes(32);
   const secure = appOrigin.startsWith('https:') ? '; Secure' : '';
+
+  /** The cookie for a started sign-in: its details, then their HMAC. */
+  const sealSignIn = (sign) => {
+    const body = Buffer.from(JSON.stringify(sign)).toString('base64url');
+    return `${body}.${createHmac('sha256', signinKey).update(body).digest('base64url')}`;
+  };
+  /** The started sign-in a cookie holds, or null if it isn't one of ours, unchanged. */
+  const openSignIn = (cookie) => {
+    const [body, mac, extra] = (cookie ?? '').split('.');
+    if (!body || !mac || extra !== undefined) return null;
+    const want = createHmac('sha256', signinKey).update(body).digest();
+    const got = Buffer.from(mac, 'base64url');
+    if (got.length !== want.length || !timingSafeEqual(got, want)) return null;
+    try {
+      const sign = JSON.parse(Buffer.from(body, 'base64url').toString('utf8'));
+      return typeof sign?.state === 'string' && typeof sign.nonce === 'string' && typeof sign.verifier === 'string' && typeof sign.then === 'string' && typeof sign.at === 'number' ? sign : null;
+    } catch {
+      return null;
+    }
+  };
+  /** Whether this session's Google sign-in was in the last 5 minutes (needed to be given the unlock key). */
+  const freshSignIn = (s) => now().getTime() - Date.parse(s.signed_in_at) <= RECENT_SIGN_IN_MS;
 
   const q = {
     accountBySub: db.prepare('SELECT * FROM accounts WHERE google_sub = ?'),
@@ -175,27 +199,21 @@ export function createSync({ db, google, allowedEmails, appOrigin, filesDir, log
     // --- Signing in ---
 
     if (url.pathname === '/api/auth/google' && req.method === 'GET') {
-      const then = safePath(url.searchParams.get('then'));
-      const at = now().getTime();
-      for (const [state, p] of pending) if (at - p.at > SIGN_IN_WAIT_MS) pending.delete(state);
-      if (pending.size >= MAX_PENDING) return page(503, 'Too many sign-ins at once. Try again in a few minutes.');
-      const state = randomToken();
-      const sign = { nonce: randomToken(), verifier: randomToken(), then, at };
-      pending.set(state, sign);
-      // The state also goes in a cookie, so a sign-in can only finish in the browser that started it
-      // (nobody can send you a link that signs you in to their account)
-      return redirect(google.signInUrl({ state, nonce: sign.nonce, verifier: sign.verifier, prompt: url.searchParams.get('fresh') ? 'select_account' : undefined }), {
-        'Set-Cookie': `${SIGNIN_COOKIE}=${state}; Path=/api/auth/; HttpOnly; SameSite=Lax; Max-Age=${SIGN_IN_WAIT_MS / 1000}${secure}`,
+      const sign = { state: randomToken(), nonce: randomToken(), verifier: randomToken(), then: safePath(url.searchParams.get('then')), at: now().getTime() };
+      // The sign-in is kept in a cookie (signed, HttpOnly), so it can only finish in the browser that started
+      // it (nobody can send you a link that signs you in to their account), and the server holds nothing
+      return redirect(google.signInUrl({ state: sign.state, nonce: sign.nonce, verifier: sign.verifier, prompt: url.searchParams.get('fresh') ? 'select_account' : undefined }), {
+        'Set-Cookie': `${SIGNIN_COOKIE}=${sealSignIn(sign)}; Path=/api/auth/; HttpOnly; SameSite=Lax; Max-Age=${SIGN_IN_WAIT_MS / 1000}${secure}`,
       });
     }
 
     if (url.pathname === '/api/auth/callback' && req.method === 'GET') {
       const clear = `${SIGNIN_COOKIE}=; Path=/api/auth/; HttpOnly; SameSite=Lax; Max-Age=0${secure}`;
       const state = url.searchParams.get('state') ?? '';
-      const sign = pending.get(state);
-      pending.delete(state);
+      const sign = openSignIn(cookies(req)[SIGNIN_COOKIE]);
       if (url.searchParams.get('error')) return page(400, 'The sign-in was cancelled.', { 'Set-Cookie': clear });
-      if (!sign || now().getTime() - sign.at > SIGN_IN_WAIT_MS || cookies(req)[SIGNIN_COOKIE] !== state) {
+      // (Google's code works once, so the same callback twice fails at the exchange)
+      if (!sign || now().getTime() - sign.at > SIGN_IN_WAIT_MS || sign.state !== state) {
         return page(400, 'That sign-in link has expired, or was started in another browser. Please sign in again.', { 'Set-Cookie': clear });
       }
       let who;
@@ -335,17 +353,21 @@ export function createSync({ db, google, allowedEmails, appOrigin, filesDir, log
 
     if (url.pathname === '/api/unlock-key' && req.method === 'POST') {
       // Turning it on: the device has just proved it's you (passphrase, passkey or recovery key) before asking.
-      // One key per account, so every device of the account wraps its data key with the same one.
+      // One key per account, so every device of the account wraps its data key with the same one. Like GET, it
+      // gives the key only after a fresh Google sign-in, and records it (#197): a session alone, say a stolen
+      // cookie, must never get the key, nor make one it then knows before you turn it on.
+      if (!freshSignIn(s)) return json(403, { error: 'Sign in with Google again to turn on Google unlock.', needsSignIn: true });
       let row = q.unlockKey.get(s.account_id);
       if (!row) {
         q.addUnlockKey.run(s.account_id, randomBytes(32), now().toISOString());
         row = q.unlockKey.get(s.account_id);
       }
+      q.addUnlockUse.run(s.account_id, s.device, now().toISOString());
       return json(200, { key: Buffer.from(row.key).toString('base64url') });
     }
 
     if (url.pathname === '/api/unlock-key' && req.method === 'GET') {
-      if (now().getTime() - Date.parse(s.signed_in_at) > RECENT_SIGN_IN_MS) {
+      if (!freshSignIn(s)) {
         return json(403, { error: 'Sign in with Google again to unlock.', needsSignIn: true });
       }
       const row = q.unlockKey.get(s.account_id);
