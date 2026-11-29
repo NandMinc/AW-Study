@@ -280,6 +280,10 @@ gone) after a deletion.
 - It checks Google's ID token itself: the signature (Google's published keys, cached), the issuer, the
   audience (our client id), the expiry, and a `nonce` and `state` it made for that sign-in, so a token
   meant for another site, an old one or a forged one is refused. `email_verified` must be true.
+- A started sign-in (its `state`, `nonce`, PKCE verifier and return path) is kept only in its browser's
+  cookie (`HttpOnly`, `Path=/api/auth/`, 10 minutes), signed with an HMAC key the server makes at start
+  (#197). The server keeps nothing per sign-in, so unfinished ones can't pile up and lock others out; a
+  restart only means a half-finished sign-in starts again.
 - The account is keyed by Google's `sub`, never the email (an email can change hands).
 - **Testing phase:** only emails on the server's allow list (`ALLOWED_EMAILS`, like the admin site's
   `ADMIN_EMAILS`) can make an account. Everyone else gets "Honed sync is invite-only for now".
@@ -407,7 +411,12 @@ holds.**
   Google sign-in in the last 5 minutes it goes to Google and back (`/#/google-unlock`) and tries again
   once. Setup offers **Use your Google account** (sign in, then the key wraps the new data key; the recovery
   key is still made). "Prove it's you" in Settings accepts it too. The server makes one key per account
-  (`POST`), deletes it on `DELETE`, and lists uses at `/api/unlock-uses`. The `google` entry's
+  (`POST`), deletes it on `DELETE`, and lists uses at `/api/unlock-uses`. **Every way the key is given out
+  (`GET`, and `POST`, which also hands it over) needs a Google sign-in in the last 5 minutes and is recorded**
+  (#197): a session alone gets nothing, not even a new key it would know before you turned it on. Settings
+  offers "Sign in with Google again" when turning it on finds the sign-in too old; setup signs in again by
+  itself. `DELETE` needs no fresh sign-in on purpose: someone who fears for their Google account can always
+  take the key away. The `google` entry's
   key-encryption key is HKDF-SHA-256 of the account's key (info `honed:v1:google`), as for the recovery key.
 - **A new device:** sign in with Google; the device gets the keyring (sync, step 2); it asks the server for the
   Google unlock key, which the server gives only to a session whose Google sign-in was in the last 5

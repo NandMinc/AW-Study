@@ -30,6 +30,7 @@ async function fakeServer(page: Page) {
     if (url.pathname === '/api/me') return json(200, server.signedIn ? { signedIn: true, email: 'nathan@example.com' } : { signedIn: false });
     if (!server.signedIn) return json(401, { error: 'Not signed in.' });
     if (url.pathname === '/api/unlock-key' && req.method() === 'POST') {
+      if (!server.fresh) return json(403, { needsSignIn: true }); // as the real server (#197)
       server.keyOn = true;
       return json(200, { key: server.key });
     }
@@ -70,6 +71,7 @@ test('turn it on in Settings, then Lock: Unlock with Google signs in again if ne
   await setUpWithPassphrase(page);
   await addClassAndReturn(page, 'Geology');
   await toSettings(page);
+  server.fresh = true; // signed in with Google a moment ago
 
   const box = page.getByRole('group', { name: 'Google unlock' });
   await expect(box.getByTestId('google-unlock-warning')).toContainText('could read your classes');
@@ -142,6 +144,7 @@ test('turned off: the entry goes, the server deletes its key, and Lock asks for 
   await page.goto('/');
   await setUpWithPassphrase(page);
   await toSettings(page);
+  server.fresh = true;
   const box = page.getByRole('group', { name: 'Google unlock' });
   await box.getByRole('button', { name: 'Turn on Google unlock' }).click();
   await page.getByLabel('Current passphrase').fill(PASSPHRASE);
@@ -164,6 +167,7 @@ test('Google unlock turned off from another device: the button says so, the pass
   await page.goto('/');
   await setUpWithPassphrase(page);
   await toSettings(page);
+  server.fresh = true;
   const box = page.getByRole('group', { name: 'Google unlock' });
   await box.getByRole('button', { name: 'Turn on Google unlock' }).click();
   await page.getByLabel('Current passphrase').fill(PASSPHRASE);
@@ -177,6 +181,50 @@ test('Google unlock turned off from another device: the button says so, the pass
   await expect(page.getByRole('alert')).toContainText('turned off');
   await page.getByLabel('Passphrase', { exact: true }).fill(PASSPHRASE);
   await page.getByRole('button', { name: 'Unlock', exact: true }).click();
+  await expect(unlocked(page)).toBeVisible();
+  expect(errors).toEqual([]);
+});
+
+test('turning it on with an old Google sign-in: sign in again, then it turns on (#197)', async ({ page }) => {
+  const errors = watchErrors(page);
+  const server = await fakeServer(page);
+  await page.goto('/');
+  await setUpWithPassphrase(page);
+  await toSettings(page);
+  const box = page.getByRole('group', { name: 'Google unlock' });
+  await box.getByRole('button', { name: 'Turn on Google unlock' }).click();
+  await page.getByLabel('Current passphrase').fill(PASSPHRASE);
+  await page.getByRole('button', { name: 'Continue' }).click();
+  // Refused: no key given, still off, and the way on is a fresh sign-in
+  await expect(box.getByTestId('google-unlock-message')).toContainText('sign in with Google again');
+  expect(server.keyOn).toBe(false);
+  await expect(box.getByTestId('google-unlock-state')).toHaveCount(0);
+  await box.getByRole('link', { name: 'Sign in with Google again' }).click();
+  // Back from "Google" at Settings (the page reloaded, so unlock first)
+  await expect(unlockHeading(page)).toBeVisible();
+  expect(server.signIns).toBe(1);
+  await page.getByLabel('Passphrase', { exact: true }).fill(PASSPHRASE);
+  await page.getByRole('button', { name: 'Unlock', exact: true }).click();
+  await expect(page.getByRole('heading', { level: 2, name: 'Settings', exact: true })).toBeVisible();
+  await box.getByRole('button', { name: 'Turn on Google unlock' }).click();
+  await page.getByLabel('Current passphrase').fill(PASSPHRASE);
+  await page.getByRole('button', { name: 'Continue' }).click();
+  await expect(box.getByTestId('google-unlock-state')).toContainText('On for nathan@example.com');
+  expect(errors).toEqual([]);
+});
+
+test('setting up with Google on a device signed in a while ago: it signs in again by itself (#197)', async ({ page }) => {
+  const errors = watchErrors(page);
+  const server = await fakeServer(page); // signed in, but not recently
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Use your Google account' }).click();
+  await page.getByRole('button', { name: 'Continue with Google' }).click();
+  const recoveryKey = await readRecoveryKey(page);
+  expect(server.signIns).toBe(1);
+  expect(server.keyOn).toBe(true);
+  await confirmRecoveryKey(page, recoveryKey);
+  await chooseRemember(page, false);
+  await page.getByRole('button', { name: /I’ve saved it/ }).click();
   await expect(unlocked(page)).toBeVisible();
   expect(errors).toEqual([]);
 });

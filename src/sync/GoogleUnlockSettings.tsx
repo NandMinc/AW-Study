@@ -9,7 +9,7 @@ import type { Keyring } from '../types/crypto';
 import { ConfirmDialog } from '../ui/ConfirmDialog';
 import { googleEntry } from '../ui/keys';
 import { ProveItsYou, useVault } from '../ui/lock-parts';
-import { accountStatus, googleUnlockUses, turnOffGoogleUnlock, turnOnGoogleUnlock } from './client';
+import { GoogleUnlockError, accountStatus, googleUnlockUses, signInUrl, turnOffGoogleUnlock, turnOnGoogleUnlock } from './client';
 
 export function GoogleUnlockSettings({ keyring, onChanged }: { keyring: Keyring; onChanged: () => Promise<void> | void }) {
   const vault = useVault();
@@ -18,12 +18,15 @@ export function GoogleUnlockSettings({ keyring, onChanged }: { keyring: Keyring;
   const [confirmOff, setConfirmOff] = useState(false);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<{ text: string; error: boolean } | null>(null);
+  // The server gives the key only after a fresh Google sign-in (#197): then offer one, back to Settings
+  const [needsSignIn, setNeedsSignIn] = useState(false);
   const [uses, setUses] = useState<{ device: string; at: string }[] | null>(null);
 
   const turnOn = async (changeKey: CryptoKey) => {
     setProving(false);
     setBusy(true);
     setMessage(null);
+    setNeedsSignIn(false);
     try {
       const account = await accountStatus();
       if (!account.signedIn) throw new Error('Sign in with Google first (Account, above), then turn this on.');
@@ -32,6 +35,7 @@ export function GoogleUnlockSettings({ keyring, onChanged }: { keyring: Keyring;
       setMessage({ text: `Google unlock is on for ${account.email}.`, error: false });
       await onChanged();
     } catch (err) {
+      setNeedsSignIn(err instanceof GoogleUnlockError && err.code === 'needs-sign-in');
       setMessage({ text: err instanceof Error ? err.message : String(err), error: true });
     } finally {
       setBusy(false);
@@ -109,6 +113,13 @@ export function GoogleUnlockSettings({ keyring, onChanged }: { keyring: Keyring;
           <p className={message.error ? 'error' : 'done'} role="status" data-testid="google-unlock-message">
             {message.text}
           </p>
+        )}
+        {needsSignIn && (
+          <div className="row">
+            <a className="button" href={signInUrl('/#/settings')}>
+              Sign in with Google again
+            </a>
+          </div>
         )}
       </div>
       {confirmOff && (
