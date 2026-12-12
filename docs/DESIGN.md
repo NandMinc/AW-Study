@@ -348,7 +348,8 @@ flowchart LR
 ```
 
 TypeScript, React 19, Vite 8 (PWA), Vitest and Playwright; the three server apps use Node's own modules only. Each
-merge to `main` publishes three images; Matt or Nathan presses Update on the home server.
+merge to `main` publishes three images; Matt or Nathan presses Update on the home server (or auto-update deploys
+them; it's off for all three during the rebuild, #214).
 
 ## What happens to what's already built
 
@@ -370,8 +371,10 @@ merge to `main` publishes three images; Matt or Nathan presses Update on the hom
 | Getting started and the tour (#136) | **Rewrite** for the new flow |
 | Compare models (#51, #79) | **Remove** with the old screens; the developer panel covers testing |
 
-Removing comes after the new contracts merge (task 3), and nobody presses **Update** between task 3 and task 10, so the
-live site keeps the old build until the new one can be used.
+Removing comes after the new contracts merge (task 3). **Auto-update is off** for the three Honed apps and nobody
+presses **Update** until task 13 (#214), so the live site keeps the old build until the new one has had its real-phone
+week. At task 13, Nathan's Claude clears both accounts' data on the sync server (with Nathan's OK), then all three apps
+are updated together.
 
 ## Build order
 
