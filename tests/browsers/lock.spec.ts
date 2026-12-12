@@ -14,8 +14,7 @@ import {
   setUpWithPassphrase,
   unlockWithPassphrase,
 } from './lock-helpers';
-import { makePdf } from '../../src/viewer/test-pdf';
-import { addClass, addClassAndReturn, pdfFile } from './class-helpers';
+import { addClass, addClassAndReturn } from './class-helpers';
 
 // The real cost (#192): every other test runs PBKDF2 at 1,000 rounds (fixtures.ts fastKdf); setup and unlock here
 // run the app's 600,000 on every device.
@@ -72,7 +71,7 @@ test('set up with a passphrase, then unlock after a reload', async ({ page }) =>
   await confirmRecoveryKey(page, recoveryKey);
   await chooseRemember(page, false); // so the reload below asks (remembering: remember.spec.ts)
   await save.click();
-  await expect(page.getByRole('heading', { level: 2, name: 'Tasks', exact: true })).toBeVisible(); // the home page
+  await expect(page.getByRole('heading', { level: 2, name: 'Classes', exact: true })).toBeVisible(); // the home page
   await addClassAndReturn(page, 'Biology');
 
   // A reload locks; a wrong passphrase is refused; the right one opens the same classes
@@ -96,16 +95,9 @@ test('after setup, nothing a person wrote is readable in the browser’s databas
   await page.goto('/');
   await setUpWithPassphrase(page);
   const marker = 'Zebrafish7Marker';
-  // A class, a PDF whose bytes and page text hold the marker, and a lecture covering it
+  // A class named with the marker (a file's bytes and pages are sealed too: src/db/encryption.test.ts; uploading
+  // comes back with the black box's screens, #209)
   await addClass(page, `${marker} class`);
-  await page.getByRole('button', { name: 'What was covered?' }).click();
-  await page.getByLabel('Upload the slides (PDF)').setInputFiles(pdfFile(`${marker}.pdf`, makePdf([{ title: `${marker} slide` }, { title: 'Two' }])));
-  await page.getByLabel('First slide').fill('1');
-  await page.getByLabel('Last slide').fill('2');
-  await page.getByLabel('Minutes').fill('50');
-  await page.getByLabel(/Make quiz questions now/).uncheck(); // these tests don't answer /ai/
-  await page.getByRole('button', { name: 'Save lecture' }).click();
-  await expect(page.getByTestId('lecture-row')).toContainText('slides 1–2');
 
   // Every record of every store in every database, bytes decoded as text, searched for the marker
   const dump = await page.evaluate(async () => {
@@ -131,7 +123,7 @@ test('after setup, nothing a person wrote is readable in the browser’s databas
     return text.join('\n');
   });
   expect(dump).toContain('/courses:'); // the scan really read the stores
-  expect(dump).toContain('/deckFiles:');
+  expect(dump).toContain('/files:');
   expect(dump).not.toContain(marker);
   expect(errors).toEqual([]);
 });

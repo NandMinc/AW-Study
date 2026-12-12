@@ -9,8 +9,7 @@ import { join } from 'node:path';
 import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { expect, fastKdf, test, type Page } from './fixtures';
-import { addClass, addClassAndReturn, navBar, pdfFile } from './class-helpers';
-import { numberedSlides } from '../../src/viewer/test-pdf';
+import { addClass, addClassAndReturn, navBar } from './class-helpers';
 import { PASSPHRASE, setUpWithPassphrase } from './lock-helpers';
 // @ts-expect-error: plain JavaScript (the server's own modules), no types
 import { createSync } from '../../sync/app.mjs';
@@ -191,54 +190,5 @@ test('a device with its own data is asked before it’s replaced with the accoun
   }
 });
 
-test('slides added on the PC open on the phone: the PDF comes across when they’re opened (#108)', async ({ page, browser }, info) => {
-  const origin = new URL(info.project.use.baseURL ?? 'http://127.0.0.1:4173').origin;
-  const server = await syncServer(origin);
-  try {
-    const pcErrors = watchErrors(page);
-    await server.connect(page);
-    await page.goto('/');
-    await setUpWithPassphrase(page);
-    // A lecture with slides on the PC
-    await addClass(page, 'BIO 110');
-    await page.getByRole('button', { name: 'What was covered?' }).click();
-    const form = page.getByRole('form', { name: 'What was covered?' });
-    await form.getByLabel('Upload the slides (PDF)').setInputFiles(pdfFile('Cells.pdf', numberedSlides(3)));
-    await form.getByLabel('Lecture date').fill('2026-11-16');
-    await form.getByLabel('Minutes').fill('50');
-    await form.getByLabel('First slide').fill('1');
-    await form.getByLabel('Last slide').fill('3');
-    await form.getByLabel(/Make quiz questions now/).uncheck();
-    await form.getByRole('button', { name: 'Save lecture' }).click();
-    await expect(page.getByRole('link', { name: 'Cells, slides 1–3', exact: true })).toBeVisible();
-    await page.evaluate(() => (location.hash = '#/settings')); // the class page has no nav bar
-    await expect(page.getByRole('heading', { level: 2, name: 'Settings', exact: true })).toBeVisible();
-    await page.getByRole('group', { name: 'Sync' }).getByRole('button', { name: 'Turn on sync' }).click();
-    await expect(page.getByTestId('sync-message')).toContainText('Sync is on');
-    await expect.poll(() => server.db.prepare('SELECT COUNT(*) AS n FROM files').get()).toEqual({ n: 2 });
-
-    // The phone joins and opens the slides: the PDF is fetched then, and the viewer shows it
-    const phoneContext = await browser.newContext({ ...info.project.use, serviceWorkers: 'block' });
-    await fastKdf(phoneContext); // the same rounds as the PC (fixtures.ts)
-    const phone = await phoneContext.newPage();
-    const phoneErrors = watchErrors(phone);
-    await server.connect(phone);
-    await phone.goto('/');
-    await phone.getByRole('button', { name: 'I already use Honed on another device' }).click();
-    const join = phone.getByRole('group', { name: 'Unlock your account’s data' });
-    await join.getByLabel('Your passphrase').fill(PASSPHRASE);
-    await join.getByRole('button', { name: 'Unlock and download' }).click();
-    await expect(phone.getByRole('banner').getByRole('button', { name: 'Lock', exact: true })).toBeVisible();
-    await navBar(phone).getByRole('link', { name: 'Classes' }).click();
-    await phone.getByRole('link', { name: 'BIO 110' }).click();
-    await phone.getByRole('link', { name: 'Cells, slides 1–3', exact: true }).click();
-    await expect(phone.getByTestId('slide-position')).toHaveText('Slide 1 of 3');
-    await expect(phone.getByTestId('slide-page')).toHaveAttribute('data-rendered', '1');
-    await expect(phone.getByTestId('slide-page').locator('.textLayer')).toContainText('Slide 1');
-    expect(pcErrors).toEqual([]);
-    expect(phoneErrors).toEqual([]);
-    await phoneContext.close();
-  } finally {
-    await server.close();
-  }
-});
+// A file added on one device opening on another (#108) is tested end to end in tests/sync/engine.test.mjs; it comes back
+// here with the upload screen (#209).
