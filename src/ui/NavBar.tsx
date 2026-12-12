@@ -6,15 +6,14 @@
 import type { JSX } from 'react';
 import { href, type Route } from './route';
 
-export type MainPage = 'tasks' | 'classes' | 'settings';
+export type MainPage = 'classes' | 'settings';
 
 /** The main page a route is, or null for a full-screen one (no nav bar). */
 export function mainPage(route: Route): MainPage | null {
-  return route.name === 'tasks' || route.name === 'classes' || route.name === 'settings' ? route.name : null;
+  return route.name === 'classes' || route.name === 'settings' ? route.name : null;
 }
 
 const PAGES: { page: MainPage; label: string; icon: () => JSX.Element }[] = [
-  { page: 'tasks', label: 'Tasks', icon: House },
   { page: 'classes', label: 'Classes', icon: Books },
   { page: 'settings', label: 'Settings', icon: Gear },
 ];
@@ -29,14 +28,6 @@ export function NavBar({ current }: { current: MainPage }) {
         </a>
       ))}
     </nav>
-  );
-}
-
-function House() {
-  return (
-    <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
-      <path fill="currentColor" d="M12 3.2 2.6 11a1 1 0 0 0 1.3 1.5l.6-.5V20a1 1 0 0 0 1 1h4v-6h5v6h4a1 1 0 0 0 1-1v-8l.6.5A1 1 0 0 0 21.4 11Z" />
-    </svg>
   );
 }
 

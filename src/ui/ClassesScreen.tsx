@@ -1,47 +1,22 @@
-// The Classes page (#/classes, one of the three main pages; docs/design "Classes"): a heading for each
-// class with its menu (ClassMenu), and under it a round button for each lecture that hasn't been
-// filled in yet, by date, which opens "What was covered?" for it. A round + adds a class. Everything
-// else about a class is on its own page (ClassScreen), which the heading opens.
-import { useState } from 'react';
-import { deviceTimeZone, studyDay } from '../lib/studyDay';
-import type { CourseSummary } from '../types/lecture';
-import { formatDate, shortDate, unfilledLectures } from './classes';
-import { ClassEditor } from './ClassEditor';
-import { ClassMenu } from './ClassMenu';
+// The class list (#/, the home page). A stand-in from the black box rebuild's task 3 (#202) until the new screens
+// (#209): the classes by name, adding one (a name is all it needs), deleting one after asking. Uploading and quizzes
+// come with #209.
+import { useState, type FormEvent } from 'react';
+import { COURSE_NAME_MAX } from '../db/box';
+import type { Course } from '../types/box';
 import { ConfirmDialog } from './ConfirmDialog';
-import { go, href } from './route';
-import { DAY_START_HOUR } from './settings';
 import { useStore } from './store-context';
 import { messageOf, useLoad } from './useLoad';
 
-interface ClassData {
-  course: CourseSummary;
-  toFill: { date: string; minutes: number }[];
-}
-
-/** `adding`: opened at adding a class (#/classes/new, from Getting started, #136). */
-export function ClassesScreen({ adding: startAdding = false }: { adding?: boolean }) {
+export function ClassesScreen() {
   const store = useStore();
-  const now = new Date();
-  const zone = deviceTimeZone();
-  const today = studyDay(now, zone, DAY_START_HOUR);
-  const { data, error, reload } = useLoad(async (): Promise<ClassData[]> => {
-    const courses = await store.listCourses(today);
-    return Promise.all(
-      courses.map(async (course) => {
-        const lectures = await store.listLectures(course.id);
-        const filled = new Set(lectures.map((l) => l.lecture.date));
-        return { course, toFill: unfilledLectures(course, filled, now, zone) };
-      }),
-    );
-  }, [store, today]);
-  const [adding, setAdding] = useState(startAdding);
-  const [deleting, setDeleting] = useState<CourseSummary | null>(null);
+  const { data, error, reload } = useLoad(() => store.listCourses(), [store]);
+  const [adding, setAdding] = useState(false);
+  const [deleting, setDeleting] = useState<Course | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
 
   if (error) return <p className="error">{error}</p>;
   if (!data) return <p className="muted">Loading…</p>;
-  const thisYear = today.slice(0, 4);
 
   const confirmDelete = async () => {
     const course = deleting!;
@@ -60,64 +35,86 @@ export function ClassesScreen({ adding: startAdding = false }: { adding?: boolea
       <h2 id="classes-title" className="page-title">
         Classes
       </h2>
+      {data.length === 0 && !adding && <p className="muted" data-testid="classes-empty">No classes yet. Add one to get started.</p>}
+      <ul className="list" aria-label="Your classes">
+        {data.map((course) => (
+          <li key={course.id} className="item" data-testid="class-row">
+            <h3 className="class-name">{course.name}</h3>
+            <button type="button" onClick={() => setDeleting(course)} aria-label={`Delete ${course.name}`}>
+              Delete
+            </button>
+          </li>
+        ))}
+      </ul>
       {problem && (
         <p className="error" role="alert">
           {problem}
         </p>
       )}
-
-      {data.length === 0 && !adding && (
-        <p className="muted">No classes yet. Add each class you’re taking, with its lecture times, so Honed can plan your study around them.</p>
-      )}
-      <ul className="class-list" aria-label="Your classes">
-        {data.map(({ course, toFill }) => (
-          <li key={course.id} className="class-block" data-testid="class-row">
-            <div className="class-head">
-              <h3 className="class-name">
-                <a href={href({ name: 'class', courseId: course.id })}>{course.name}</a>
-              </h3>
-              <ClassMenu courseId={course.id} name={course.name} onDelete={() => setDeleting(course)} />
-            </div>
-            {toFill.length > 0 && (
-              <ul className="date-buttons" aria-label={`Lectures to fill in for ${course.name}`}>
-                {toFill.map(({ date }) => (
-                  <li key={date}>
-                    <a
-                      className="date-button"
-                      href={href({ name: 'class', courseId: course.id, cover: date })}
-                      aria-label={`${course.name}, ${formatDate(date, thisYear)}: what was covered?`}
-                    >
-                      {shortDate(date)}
-                    </a>
-                  </li>
-                ))}
-              </ul>
-            )}
-          </li>
-        ))}
-      </ul>
-
       {adding ? (
-        <ClassEditor onCancel={() => (setAdding(false), startAdding && go({ name: 'classes' }))} onSaved={(course) => go({ name: 'class', courseId: course.id })} />
+        <AddClass
+          onCancel={() => setAdding(false)}
+          onAdded={async () => {
+            setAdding(false);
+            await reload();
+          }}
+        />
       ) : (
-        <div className="add-class">
-          <button type="button" className={data.length === 0 ? 'round primary' : 'round'} aria-label="Add a class" onClick={() => setAdding(true)}>
-            <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
-              <path fill="currentColor" d="M10.5 4h3v6.5H20v3h-6.5V20h-3v-6.5H4v-3h6.5Z" />
-            </svg>
-          </button>
-        </div>
+        <button type="button" className={data.length === 0 ? 'round primary' : 'round'} aria-label="Add a class" onClick={() => setAdding(true)}>
+          +
+        </button>
       )}
-
       {deleting && (
         <ConfirmDialog
           title={`Delete “${deleting.name}”?`}
-          message="Its lectures, exams and slides will be deleted from this device. This can’t be undone."
+          message="Its files, questions and quiz history are deleted too, on every device it syncs to."
           confirmLabel="Delete"
           onCancel={() => setDeleting(null)}
           onConfirm={() => void confirmDelete()}
         />
       )}
     </section>
+  );
+}
+
+function AddClass({ onCancel, onAdded }: { onCancel: () => void; onAdded: () => Promise<void> }) {
+  const store = useStore();
+  const [name, setName] = useState('');
+  const [problem, setProblem] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
+
+  const save = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!name.trim()) return setProblem('Give the class a name.');
+    setSaving(true);
+    try {
+      await store.createCourse({ name });
+      await onAdded();
+    } catch (err) {
+      setProblem(messageOf(err));
+      setSaving(false);
+    }
+  };
+
+  return (
+    <form className="editor stack" noValidate onSubmit={(e) => void save(e)} aria-label="New class">
+      <label>
+        Class name
+        <input value={name} maxLength={COURSE_NAME_MAX} onChange={(e) => setName(e.target.value)} autoFocus />
+      </label>
+      {problem && (
+        <p className="error" role="alert">
+          {problem}
+        </p>
+      )}
+      <div className="row">
+        <button type="submit" className="primary" disabled={saving}>
+          Add class
+        </button>
+        <button type="button" onClick={onCancel}>
+          Cancel
+        </button>
+      </div>
+    </form>
   );
 }

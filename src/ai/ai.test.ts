@@ -2,7 +2,7 @@
 // every failure turned into an error the screens can explain. A fake fetch: nothing is sent.
 import { describe, expect, it } from 'vitest';
 import { AiError, type McQuestion } from './backend';
-import { checkGradeMany, checkQuestions, checkStyle } from './check';
+import { checkGradeMany, checkQuestions } from './check';
 import { FakeAiBackend } from './fake';
 import { HttpAiBackend, signInUrl } from './http';
 
@@ -219,7 +219,6 @@ describe('exam style (#121)', () => {
   const pages = [21, 22];
   const short = (over: Record<string, unknown> = {}) => ({ form: 'short', level: 3, question: 'Why do atoms bond?', points: ['to be stable'], page: 22, explanation: 'To be stable.', ...over });
   const mix = { choice: [1, 1, 0] as [number, number, number], short: 1 };
-  const GUIDE = { tests: 'Bonding, mostly explained.', levels: ['Name it.', 'Apply it.', 'Explain it.'] as [string, string, string], shortShare: 0.5 };
 
   it('questions keep their level (none: 2); short ones only as many as the mix asked for, level 3, 1 to 3 points', () => {
     const reply = {
@@ -243,11 +242,11 @@ describe('exam style (#121)', () => {
     expect(checkQuestions({ questions: [short(), good()] }, pages, 10).map((q) => q.form)).toEqual(['choice']); // no mix: no short ones
   });
 
-  it('makeQuestions sends the guide and the mix, and checks the reply against the mix', async () => {
+  it('makeQuestions sends the mix, and checks the reply against it', async () => {
     const { seen, fetcher } = fakeFetch(() => json(200, { questions: [short(), short({ question: 'Extra?' }), good()] }));
-    const made = await new HttpAiBackend('/ai/', fetcher).makeQuestions({ pages: SLIDES, count: 2, guide: GUIDE, mix: { choice: [1, 0, 0], short: 1 } });
+    const made = await new HttpAiBackend('/ai/', fetcher).makeQuestions({ pages: SLIDES, count: 2, mix: { choice: [1, 0, 0], short: 1 } });
     expect(made.map((q) => q.form)).toEqual(['short', 'choice']);
-    expect(JSON.parse(seen[0]!.init.body as string)).toMatchObject({ guide: GUIDE, mix: { choice: [1, 0, 0], short: 1 } });
+    expect(JSON.parse(seen[0]!.init.body as string)).toMatchObject({ mix: { choice: [1, 0, 0], short: 1 } });
   });
 
   const items = [
@@ -274,32 +273,10 @@ describe('exam style (#121)', () => {
     expect(() => checkGradeMany({}, [1])).toThrow(AiError);
   });
 
-  const request = { className: 'CHEM 101', notes: 'No proofs.', materials: [{ kind: 'past-exam' as const, title: 'Midterm', text: 'Q1' }], lectures: [], previous: null };
 
-  it('makeStyleGuide posts to /ai/style and checks the guide', async () => {
-    const { seen, fetcher } = fakeFetch(() => json(200, { tests: ' Bonding. ', levels: ['a', 'b', 'c'], shortShare: 0.25 }));
-    expect(await new HttpAiBackend('/ai/', fetcher).makeStyleGuide(request)).toEqual({ tests: 'Bonding.', levels: ['a', 'b', 'c'], shortShare: 0.25 });
-    expect(seen.map((s) => s.url)).toEqual(['/ai/style']);
-    expect(JSON.parse(seen[0]!.init.body as string)).toEqual(request);
-  });
 
-  it('a guide without its description, three levels, or a share from 0 to 1 is unusable', () => {
-    const guide = { tests: 'T', levels: ['a', 'b', 'c'], shortShare: 0.5 };
-    expect(checkStyle(guide)).toEqual(guide);
-    for (const bad of [
-      { ...guide, tests: ' ' },
-      { ...guide, levels: ['a', 'b'] },
-      { ...guide, levels: ['a', '', 'c'] },
-      { ...guide, shortShare: -0.1 },
-      { ...guide, shortShare: 1.1 },
-      { ...guide, shortShare: '0.5' },
-      { ...guide, shortShare: Number.NaN },
-    ]) {
-      expect(() => checkStyle(bad), JSON.stringify(bad)).toThrow(AiError);
-    }
-  });
 
-  it('the fake follows the mix, passes the real checks, marks many, and writes a guide', async () => {
+  it('the fake follows the mix, passes the real checks, and marks many', async () => {
     const fake = new FakeAiBackend();
     const made = await fake.makeQuestions({ pages: SLIDES, count: 4, mix: { choice: [1, 1, 1], short: 1 } });
     expect(made.map((q) => [q.form, q.level])).toEqual([
@@ -310,7 +287,6 @@ describe('exam style (#121)', () => {
     ]);
     expect(checkQuestions({ questions: made }, pages, 4, { choice: [1, 1, 1], short: 1 })).toHaveLength(4);
     expect((await fake.gradeMany({ slides: SLIDES, items })).map((g) => g.mark)).toEqual([1, 0]);
-    expect(checkStyle(await fake.makeStyleGuide(request))).toBeTruthy();
-    expect(fake.calls.map((c) => c.job)).toEqual(['makeQuestions', 'gradeMany', 'makeStyleGuide']);
+    expect(fake.calls.map((c) => c.job)).toEqual(['makeQuestions', 'gradeMany']);
   });
 });
