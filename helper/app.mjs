@@ -1,6 +1,6 @@
 // The helper's HTTP API (served at /ai/ behind Cloudflare Access):
 //   POST /ai/questions, /ai/written, /ai/grade, /ai/grade-many, /ai/style, /ai/explain, /ai/ask, /ai/read: JSON in,
-//        JSON out (helper/jobs.mjs)
+//        JSON out (helper/jobs.mjs); POST /ai/map: a class's files into topics (helper/mapping.mjs, #203)
 //   GET  /ai/signin?then=<path>: where "Sign in for AI" goes; a page linking back into the app
 //   GET  /ai/whoami: for setting up (JSON: who you are, whether you're ready, today's count)
 //   GET  /healthz: for the container's health check (no sign-in, says nothing)
@@ -12,7 +12,8 @@
 // shape (retrying once), and answer. Logs are counts and errors only, never content.
 import { AccessError } from './access.mjs';
 import { ClaudeError, runClaude } from './claude.mjs';
-import { InputError, JOBS, ReplyError, systemPrompt } from './jobs.mjs';
+import { InputError, JOBS as QUIZ_JOBS, ReplyError, systemPrompt } from './jobs.mjs';
+import { MAP_JOB } from './mapping.mjs';
 import { validateWork, WorkError } from './queue.mjs';
 import { readPage } from './rounds.mjs';
 
@@ -22,6 +23,11 @@ export const MAX_WORK_BODY = 32 * 1024 * 1024;
 /** Explain, Ask and Read may carry a picture (a box, or a page drawn at 1,200 px), #175. */
 export const MAX_PICTURE_BODY = 8 * 1024 * 1024;
 const PICTURE_JOBS = new Set(['explain', 'ask', 'read']);
+/** POST /ai/map: a whole class's page text (#203: up to 2,000 pages). */
+export const MAX_MAP_BODY = 8 * 1024 * 1024;
+
+/** Every job a POST to /ai/<job> can run. A job may name its own model and time limit (mapping does). */
+const JOBS = { ...QUIZ_JOBS, map: MAP_JOB };
 
 /**
  * The models a request may ask for by name (`"model"` in its JSON), to compare them on the same slides.
@@ -189,13 +195,14 @@ export function createHelper(options) {
 
     let body;
     try {
-      body = JSON.parse(await readBody(req, PICTURE_JOBS.has(job) ? MAX_PICTURE_BODY : MAX_BODY));
+      body = JSON.parse(await readBody(req, job === 'map' ? MAX_MAP_BODY : PICTURE_JOBS.has(job) ? MAX_PICTURE_BODY : MAX_BODY));
     } catch (err) {
       if (err instanceof TooLarge) return send(413, { error: 'The request is too large.' });
       return send(400, { error: 'The request isn’t valid JSON.' });
     }
 
-    // A chosen model, from the allowed few only
+    // The job's own model if it has one (mapping: Sonnet), else the helper's; a chosen model, from the allowed few only
+    if (JOBS[job].model) chosen = JOBS[job].model;
     if (typeof body === 'object' && body !== null && body.model !== undefined) {
       if (typeof body.model !== 'string' || !models.has(body.model)) {
         return send(400, { error: 'model: one of ' + [...models].join(', ') + '.' });
@@ -242,7 +249,7 @@ export function createHelper(options) {
             system: systemPrompt(),
             token: person.token,
             model: chosen,
-            timeoutMs,
+            timeoutMs: JOBS[job].timeoutMs ?? timeoutMs,
             command: options.command,
             extraEnv: options.extraEnv,
             // A box's picture for Explain and Ask (#175): sent as an image, never inside the prompt's DATA
