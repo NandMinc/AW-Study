@@ -876,6 +876,9 @@ the "Test and publish" run on `main` to finish, then press Update.
 
 ## Gotchas worth knowing
 
+- **A new file in `helper/` must be added to `helper/Dockerfile`'s `COPY` line** (#203): it lists each file by name,
+  and the unit tests import from the repo, so they pass while the real image can't start (CI's `helper-image` job
+  catches it: the container dies at once and its health check never answers).
 - **The browser tests have no scrollbars** (#184): Playwright starts headless Chromium with `--hide-scrollbars`, so
   anything a desktop scrollbar changes (the page getting narrower on long pages) never shows in the normal tests.
   `scrollbar.spec.ts` launches its own Chromium without that flag: copy it for any test of that kind.
