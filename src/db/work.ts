@@ -5,7 +5,7 @@
 import { decryptRecord, encryptRecord } from '../lib/crypto';
 import { newResultsKey, openResultsKey } from '../lib/results-key';
 import type { EncryptedRecord, NewResultsKey, ResultsKey } from '../types/crypto';
-import type { MapMode } from '../types/box';
+import type { Level, MapMode, PageRef } from '../types/box';
 import type { HonedDb } from './schema';
 import { StoreError } from './store';
 
@@ -13,12 +13,16 @@ import { StoreError } from './store';
  * A job's note, as the device seals it: what the result is about (#203: the black box's jobs). Mapping: the class, the
  * mode, and the map version it was made from (a result made from an older map than the class has now is stale).
  */
-export type WorkNote = { kind: 'map'; courseId: string; mode: MapMode; mapVersion: number | null; fileIds: string[] };
+export type WorkNote =
+  | { kind: 'map'; courseId: string; mode: MapMode; mapVersion: number | null; fileIds: string[] }
+  /** A practice set (#204): the topic, its pages in the order they were numbered 1…, and a refill's variants by level. */
+  | { kind: 'practice'; courseId: string; topicId: string; refs: PageRef[]; variantOf: Record<Level, string[]> };
 
 /** A job this device sent, until its result is filed. */
 export interface SentWork {
-  kind: 'map';
+  kind: 'map' | 'practice';
   courseId: string;
+  topicId?: string; // practice: the topic it's for
   sentAt: string;
   /** The helper gave up on it: not sent again until WORK.retryAfterMs has passed. */
   failedAt?: string;
@@ -27,6 +31,8 @@ export interface SentWork {
 /** This device's background work (meta `work`). */
 export interface WorkState {
   sent: Record<string, SentWork>; // by job id
+  /** Classes whose practice sets are to be looked at next round (#204): after a quiz, or a new map. */
+  pending?: string[];
   /** The last problem, for Settings (null when the last round went well). */
   problem: string | null;
   lastRound: string | null;
@@ -62,8 +68,9 @@ export function workMethods({ db, key }: { db: HonedDb; key: () => CryptoKey | n
       const value = (await db.get('meta', 'work'))?.value as WorkState | undefined;
       if (!value) return { ...EMPTY_WORK, sent: {} };
       // The prototype's jobs (sections, before #202) have no kind: forget them
-      const sent = Object.fromEntries(Object.entries(value.sent ?? {}).filter(([, w]) => (w as Partial<SentWork>)?.kind === 'map'));
-      return { problem: value.problem ?? null, lastRound: value.lastRound ?? null, sent };
+      const kinds = new Set(['map', 'practice']);
+      const sent = Object.fromEntries(Object.entries(value.sent ?? {}).filter(([, w]) => kinds.has((w as Partial<SentWork>)?.kind as string)));
+      return { problem: value.problem ?? null, lastRound: value.lastRound ?? null, sent, pending: value.pending ?? [] };
     },
     async setWorkState(state) {
       if (state === null) await db.delete('meta', 'work');

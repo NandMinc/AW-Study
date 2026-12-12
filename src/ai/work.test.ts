@@ -6,12 +6,12 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 // @ts-expect-error: the helper is plain JavaScript
 import { createQueue, validateWork, WorkError } from '../../helper/queue.mjs';
 // @ts-expect-error: the helper is plain JavaScript
-import { mapRound } from '../../helper/rounds.mjs';
+import { mapRound, questionRounds, readingRound } from '../../helper/rounds.mjs';
 import { openStudyStore, type StudyStore } from '../db/store';
 import type { SyncState } from '../db/sync';
 import { fakePdf, newDataKey, testKeyring, testPages } from '../db/test-helpers';
 import type { Course } from '../types/box';
-import { forgetResultsKeys, queueMapping, unpackNote, workOnce } from './work';
+import { forgetResultsKeys, queueMapping, requestPractice, unpackNote, workOnce } from './work';
 
 const HOUR = 3_600_000;
 let clock: Date;
@@ -20,21 +20,36 @@ let store: StudyStore;
 let course: Course;
 
 /**
- * Claude, faked: keeps every existing topic and adds one new topic per file sent that no existing topic lists pages in,
- * on that file's first page. `usage` is what each run reports.
+ * Claude, faked, reading each request's DATA block. Mapping: keeps every existing topic and adds one new topic per file
+ * sent that no existing topic lists pages in, on that file's first page. Questions: what the mix asks for, spread over
+ * the pages, each worded differently. The blind check: agrees with every answer. `usage` is what each run reports.
  */
+let written = 0;
 function fakeClaude() {
   const prompts: string[] = [];
+  const opts = { sameWording: false }; // every question worded the same (an AI repeating itself)
   const run = async ({ prompt, onUsage }: { prompt: string; onUsage?: (u: { input: number; output: number }) => void }) => {
     prompts.push(prompt);
     const nonce = /<<<DATA (\w+)>>>/.exec(prompt)![1];
-    const data = JSON.parse(prompt.split(`<<<DATA ${nonce}>>>\n`)[1]!.split(`\n<<<END DATA ${nonce}>>>`)[0]!) as {
+    const raw = JSON.parse(prompt.split(`<<<DATA ${nonce}>>>\n`)[1]!.split(`\n<<<END DATA ${nonce}>>>`)[0]!) as Record<string, unknown>;
+    onUsage?.({ input: 5_000, output: 300 });
+    if (Array.isArray(raw.questions)) return JSON.stringify({ answers: raw.questions.map(() => 0) }); // the blind check
+    if (typeof raw.count === 'number') {
+      const pages = raw.pages as { page: number }[];
+      const mix = raw.mix as { choice: number[]; short: number };
+      const at = (i: number) => pages[i % pages.length]!.page;
+      const questions = [
+        ...[1, 2, 3].flatMap((level) => Array.from({ length: mix.choice[level - 1]! }, () => ({ form: 'choice', level, question: opts.sameWording ? 'What does it mean?' : `What does idea ${++written} mean?`, options: ['a', 'b', 'c', 'd'], answer: 0, page: at(written), explanation: 'Because.' }))),
+        ...Array.from({ length: mix.short }, () => ({ form: 'short', level: 3, question: `Explain idea ${++written}.`, points: ['the point'], page: at(written), explanation: 'It is so.' })),
+      ];
+      return JSON.stringify({ questions });
+    }
+    const data = raw as {
       files: { key: string; title: string; pages: { page: number }[] }[];
       existing: { key: string; pages: string }[];
     };
     const covered = new Set(data.existing.flatMap((t) => t.pages.split('; ').map((p) => p.split(' ')[0])));
     const fresh = data.files.filter((f) => !covered.has(f.key));
-    onUsage?.({ input: 5_000, output: 300 });
     return JSON.stringify({
       topics: [
         ...data.existing.map((t) => ({ key: t.key })),
@@ -42,7 +57,7 @@ function fakeClaude() {
       ],
     });
   };
-  return { run, prompts };
+  return { run, prompts, opts };
 }
 
 /** The sync server's results key and the AI helper's queue (with its real map round), behind one fake fetch. */
@@ -53,7 +68,7 @@ function servers() {
   const claude = fakeClaude();
   const makeQueue = () =>
     createQueue({
-      rounds: [{ name: 'read', run: async () => ({ done: true, output: null }) }],
+      rounds: [readingRound({ people: [{ label: 'me', token: 'tok' }], run: claude.run, timeoutMs: 1_000 }), ...questionRounds({ people: [{ label: 'me', token: 'tok' }], run: claude.run, timeoutMs: 1_000 })],
       mapRounds: [mapRound({ people: [{ label: 'me', token: 'tok' }], run: claude.run, timeoutMs: 1_000 })],
       delayMs: HOUR,
       marginMs: 2 * HOUR,
@@ -166,16 +181,16 @@ describe('mapping in the background, end to end', () => {
     expect(await queueMapping(store, course.id, { ...options(s), mode: 'incremental' })).toBeNull();
 
     // Before the batch: nothing to file
-    expect(await workOnce(store, options(s))).toEqual({ mapped: [], resent: [], problem: null });
+    expect(await workOnce(store, options(s))).toEqual({ mapped: [], questions: expect.any(Number), practice: expect.any(Array), resent: [], problem: null });
     await batch(s);
-    expect(await workOnce(store, options(s))).toEqual({ mapped: [course.id], resent: [], problem: null });
+    expect(await workOnce(store, options(s))).toEqual({ mapped: [course.id], questions: expect.any(Number), practice: expect.any(Array), resent: [], problem: null });
     const map = (await store.getTopicMap(course.id))!;
     expect(map.topics.map((t) => t.name)).toEqual(['Topic of Week 1']);
     expect(map.topics[0]!.sources).toEqual([{ fileId: week1.id, page: 1 }]);
     expect(await store.listUsage(course.id)).toEqual([expect.objectContaining({ kind: 'map-topics', mode: 'incremental', model: 'claude-sonnet-5-5', tokensIn: 5_000, tokensOut: 300 })]);
-    // Confirmed: the helper deleted it, and this device forgot the job
+    // Confirmed: the helper deleted it, and this device forgot the job; the new topic's practice set went out (#204)
     expect(s.queue.resultsFor('me')).toEqual([]);
-    expect((await store.getWorkState()).sent).toEqual({});
+    expect(Object.values((await store.getWorkState()).sent)).toEqual([expect.objectContaining({ kind: 'practice', courseId: course.id, topicId: map.topics[0]!.id })]);
   });
 
   it('keeps ids across uploads: the second mapping sends only the new file, with the existing topics', async () => {
@@ -211,7 +226,7 @@ describe('mapping in the background, end to end', () => {
     });
     await batch(s);
     const round = await workOnce(store, options(s));
-    expect(round).toEqual({ mapped: [], resent: [course.id], problem: null });
+    expect(round).toEqual({ mapped: [], questions: expect.any(Number), practice: expect.any(Array), resent: [course.id], problem: null });
     expect((await store.getTopicMap(course.id))!.topics.map((t) => t.id)).toEqual(['mine']);
     // The cost of the stale result still counts; the new job starts from version 1
     expect(await store.listUsage(course.id)).toHaveLength(1);
@@ -233,7 +248,7 @@ describe('mapping in the background, end to end', () => {
     // Meanwhile version 2 renames the topic: the job's result (made from version 1) keeps the old name
     await store.saveTopicMap(course.id, { mode: 'incremental', topics: v1.topics.map((t) => ({ ...t, name: 'Renamed here' })), retired: [], fileIds: v1.fileIds });
     await batch(s);
-    expect(await workOnce(store, options(s))).toEqual({ mapped: [], resent: [course.id], problem: null });
+    expect(await workOnce(store, options(s))).toEqual({ mapped: [], questions: expect.any(Number), practice: expect.any(Array), resent: [course.id], problem: null });
     await batch(s);
     await workOnce(store, options(s));
     const map = (await store.getTopicMap(course.id))!;
@@ -262,7 +277,7 @@ describe('mapping in the background, end to end', () => {
     const first = await queueMapping(store, course.id, { ...options(s), mode: 'incremental' });
     s.restart();
     const round = await workOnce(store, options(s));
-    expect(round).toEqual({ mapped: [], resent: [course.id], problem: null });
+    expect(round).toEqual({ mapped: [], questions: expect.any(Number), practice: expect.any(Array), resent: [course.id], problem: null });
     const ids = Object.keys((await store.getWorkState()).sent);
     expect(ids).toHaveLength(1);
     expect(ids[0]).not.toBe(first);
@@ -281,14 +296,14 @@ describe('mapping in the background, end to end', () => {
     const other = await openStudyStore({ name: `work-${++n}` });
     await other.setUp(await testKeyring(dataKey), dataKey);
     await other.setSyncState(ACCOUNT);
-    expect(await workOnce(other, options(s))).toEqual({ mapped: [], resent: [], problem: null });
+    expect(await workOnce(other, options(s))).toEqual({ mapped: [], questions: expect.any(Number), practice: expect.any(Array), resent: [], problem: null });
     expect(s.queue.resultsFor('me')).toHaveLength(1);
     forgetResultsKeys(other);
     other.close();
     // This device sent it, but the class was deleted here meanwhile: confirmed and forgotten
     store = mine;
     await store.deleteCourse(course.id);
-    expect(await workOnce(store, options(s))).toEqual({ mapped: [], resent: [], problem: null });
+    expect(await workOnce(store, options(s))).toEqual({ mapped: [], questions: expect.any(Number), practice: expect.any(Array), resent: [], problem: null });
     expect(s.queue.resultsFor('me')).toEqual([]);
     expect((await store.getWorkState()).sent).toEqual({});
   });
@@ -308,5 +323,123 @@ describe('mapping in the background, end to end', () => {
     await setUp();
     await store.setWorkState({ sent: { old: { sectionId: 's', deckId: 'd', pages: [1], sentAt: '2026-11-26T00:00:00Z' } as never }, problem: null, lastRound: null });
     expect((await store.getWorkState()).sent).toEqual({});
+  });
+});
+
+describe('practice sets in the background, end to end (#204)', () => {
+  /** Runs the helper's queue until nothing is waiting (reading round, then questions, each a tick). */
+  async function settle(s: ReturnType<typeof servers>) {
+    for (let i = 0; i < 4; i++) await batch(s);
+  }
+  /** A class uploaded, mapped in the background, and its first practice set sent. */
+  async function mapped(s: ReturnType<typeof servers>) {
+    await setUp();
+    const file = await upload('Week 1.pdf');
+    await queueMapping(store, course.id, { ...options(s), mode: 'incremental' });
+    await batch(s);
+    const round = (await workOnce(store, options(s)))!;
+    const topic = (await store.getTopicMap(course.id))!.topics[0]!;
+    return { file, topic, round };
+  }
+
+  it('sends a new topic’s set as page work, then files questions at every level under the topic', async () => {
+    const s = servers();
+    const { file, topic, round } = await mapped(s);
+    expect(round.practice).toEqual([topic.id]);
+    const job = s.calls.filter((c) => c.url === '/ai/work').at(-1)!.body as { kind?: string; reading: string; pages: { page: number; image: null; fp: string }[]; questions: { requests: { pages: number[]; count: number }[] }; note: string };
+    expect(job.kind).toBeUndefined(); // ordinary page work
+    expect(job.reading).toBe('quick');
+    expect(job.pages.map((p) => p.page)).toEqual([1]); // numbered 1… (the topic has one page)
+    expect(job.pages[0]!.fp).toMatch(/^[0-9a-f]{64}$/);
+    expect(job.questions.requests[0]!.count).toBe(12);
+    expect(job.note).not.toContain(topic.id);
+
+    await settle(s);
+    const filed = (await workOnce(store, options(s)))!;
+    const questions = await store.listQuestions(course.id);
+    expect(filed.questions).toBe(questions.length);
+    expect([1, 2, 3].map((l) => questions.filter((q) => q.level === l).length)).toEqual([4, 4, 4]);
+    expect(questions.every((q) => q.topicId === topic.id && q.variantOf === null && q.sources[0]!.fileId === file.id && q.sources[0]!.page === 1)).toBe(true);
+    expect((await store.listUsage(course.id)).map((u) => u.kind)).toContain('practice-set');
+    // Filing it sent nothing more: the next sets follow the student
+    expect(filed.practice).toEqual([]);
+    expect((await store.getWorkState()).sent).toEqual({});
+  });
+
+  it('after a quiz, refills what ran low as variants of what was answered', async () => {
+    const s = servers();
+    const { topic } = await mapped(s);
+    await settle(s);
+    await workOnce(store, options(s));
+    const level2 = (await store.listQuestions(course.id)).filter((q) => q.level === 2);
+    await store.recordAttempt({ courseId: course.id, profile: 'quiz', examTopicIds: null, seed: 1, startedAt: clock.toISOString(), finishedAt: clock.toISOString(), answers: level2.slice(0, 3).map((q) => ({ form: 'choice', questionId: q.id, chosen: 0, ms: 1_000 })) });
+    expect(await requestPractice(store, course.id)).toBe(true);
+    expect((await workOnce(store, options(s)))!.practice).toEqual([topic.id]);
+    await settle(s);
+    await workOnce(store, options(s));
+    const variants = (await store.listQuestions(course.id)).filter((q) => q.variantOf !== null);
+    expect(variants.length).toBe(3);
+    expect(variants.every((q) => q.level === 2 && level2.slice(0, 3).some((a) => a.id === q.variantOf))).toBe(true);
+  });
+
+  it('waits while offline, and goes when it can reach the helper', async () => {
+    const s = servers();
+    await setUp();
+    await upload('Week 1.pdf');
+    await queueMapping(store, course.id, { ...options(s), mode: 'incremental' });
+    await batch(s);
+    const online = s.fetcher;
+    const offline = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      if (String(input) === '/ai/work' && init?.method === 'POST') throw new TypeError('Failed to fetch');
+      return online(input, init);
+    }) as typeof fetch;
+    // The map is filed, then sending its practice set fails: the class stays pending
+    const round = (await workOnce(store, { fetcher: offline, now: () => clock }))!;
+    expect(round.problem).toMatch(/Offline/);
+    expect((await store.getWorkState()).pending).toEqual([course.id]);
+    expect(await store.getTopicMap(course.id)).not.toBeNull();
+    const back = (await workOnce(store, options(s)))!;
+    expect(back.practice).toHaveLength(1);
+    expect((await store.getWorkState()).pending).toEqual([]);
+  });
+
+  it('files nothing for a topic that’s gone meanwhile (merged away), and confirms it', async () => {
+    const s = servers();
+    const { file, topic } = await mapped(s);
+    await store.saveTopicMap(course.id, {
+      mode: 'full',
+      topics: [{ ...topic, id: 'merged', mergedFrom: [topic.id], sources: [{ fileId: file.id, page: 1 }] }],
+      retired: [{ id: topic.id, name: topic.name, replacedBy: ['merged'] }],
+      fileIds: [file.id],
+    });
+    await settle(s);
+    expect((await workOnce(store, options(s)))!.questions).toBe(0);
+    expect(await store.listQuestions(course.id)).toEqual([]);
+    expect(s.queue.resultsFor('me')).toEqual([]);
+  });
+
+  it('sends a topic’s set once: asked again while it’s on its way, nothing more goes', async () => {
+    const s = servers();
+    await mapped(s);
+    await requestPractice(store, course.id);
+    expect((await workOnce(store, options(s)))!.practice).toEqual([]);
+    expect(s.calls.filter((c) => c.url === '/ai/work' && c.method === 'POST')).toHaveLength(2); // the mapping, the set
+  });
+
+  it('never sends again by itself when a set comes back short: that waits for the student', async () => {
+    const s = servers();
+    s.claude.opts.sameWording = true; // the 11 multiple-choice questions come back as one, repeated: 10 left out
+    await mapped(s);
+    await settle(s);
+    const round = (await workOnce(store, options(s)))!;
+    expect(round.questions).toBe(2); // one multiple choice, and the short answer
+    expect(round.practice).toEqual([]);
+    expect((await store.getWorkState()).sent).toEqual({});
+  });
+
+  it('asks for practice only on a device with an account', async () => {
+    await setUp();
+    await store.setSyncState(null);
+    expect(await requestPractice(store, course.id)).toBeNull();
   });
 });

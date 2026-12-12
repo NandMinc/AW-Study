@@ -176,6 +176,16 @@ without the key; a miss means Sonnet rewrites it, #172).
 - **Refill never cuts coverage.** Every topic keeps questions at every level. An old question is retired only once a
   replacement for the same topic and level exists.
 
+How it's built (#204, `src/ai/practice.ts`, numbers in `src/box/rules.ts`): a first set is 4, 4 and 3 multiple choice at
+levels 1-3 and 1 short answer; a level with fewer than 3 unseen questions gets back to its starting count as variants of
+the questions seen (`variantOf`, paired oldest first). Nothing is retired yet, so coverage only grows. Until the frontier
+(#205), the lookahead is the first 3 topics by course position the student hasn't answered anything on, so sets are
+written only as far ahead as the student has got. A topic's pages go numbered 1, 2, 3… (they can come from several
+files) as ordinary page work through the helper's reading, questions, blind-check and rewrite rounds; the sealed note
+keeps the page references. An upload (through its new map) or a quiz marks the class pending, and the next round sends
+what it needs, so offline it simply waits; a set coming back is never a reason to send another (a short set waits for
+the student's next quiz). Without an account, `writePracticeNow` writes them while the app is open.
+
 ### 3. Learner model (device)
 
 Each topic's memory strength is tracked with **FSRS** (`ts-fsrs`). FSRS models how memory fades and gives each topic a

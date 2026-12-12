@@ -107,7 +107,11 @@ TypeScript, React 19, Vite 8 (with vite-plugin-pwa), Vitest, Playwright. Node 24
   pictures' readings added), saves its next map and keeps the usage; `getMapMode`/`setMapMode` (the developer setting).
   `work.ts` (#203): background work for an account, rebuilt for the box: `queueMapping` (map work, a sealed note),
   `workOnce` (results key, file results: a map made from an older one than the class has now is mapped again, never
-  saved), run by `WorkRunner` while unlocked; the work state's types are in `src/db/work.ts`.
+  saved), run by `WorkRunner` while unlocked; the work state's types are in `src/db/work.ts`. `practice.ts` (#204):
+  `practiceNeeds` (first sets in the lookahead, refills), a topic's pages and request, the questions filed under the
+  topic with `variantOf`; `writePracticeNow` without an account; `work.ts` sends them for an account
+  (`requestPractice` after a quiz).
+- `src/box/`: the black box's device half. `rules.ts`: the tuning numbers (practice sets so far, #204).
 - `src/ui/`: the screens (React). `route.ts` (hash routes, no router library), `store-context.ts`
   (the store reaches screens through React context). Two main pages behind `NavBar`: `ClassesScreen` (`#/`, the
   home page; since #202 a stand-in class list, add and delete, until the black box's screens, #209) and
@@ -192,7 +196,8 @@ TypeScript, React 19, Vite 8 (with vite-plugin-pwa), Vitest, Playwright. Node 24
 5. Refill never removes coverage: every topic keeps questions at every level.
 6. The costly AI work follows the frontier: practice sets are written for the topics coming up, not a whole term at once.
 7. The tuning numbers (FSRS grade mapping, recall threshold, lookahead, quiz and exam bounds, level shares) live in one
-   file, `src/box/rules.ts`, so they can change without touching the logic.
+   file, `src/box/rules.ts`, so they can change without touching the logic. (It holds the practice sets' numbers since
+   #204; task 6 adds the learner model's and the frontier's.)
 
 **AI**
 - Every AI job (read a page, map topics, write or refill a practice set, mark short answers, Ask Claude) goes through

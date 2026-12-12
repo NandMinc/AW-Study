@@ -35,6 +35,8 @@ export class FakeAiBackend implements AiBackend {
   readonly calls: FakeCall[] = [];
   /** Set to make the next calls fail with this error code. */
   failWith: AiErrorCode | null = null;
+  /** Questions written so far: numbers each one, so the fake never repeats itself (a real model avoids repeats). */
+  private written = 0;
 
   async status(): Promise<AiStatus> {
     this.record({ job: 'status' });
@@ -53,12 +55,12 @@ export class FakeAiBackend implements AiBackend {
       const page = pages[i % pages.length]!;
       const fact = firstWords(page.text);
       if (kind === 'short') {
-        return { form: 'short', level: 3, question: `Question ${i + 1}: explain slide ${page.page} in a sentence.`, points: [fact.toLowerCase()], page: page.page, explanation: `It says “${fact}”.` };
+        return { form: 'short', level: 3, question: `Question ${++this.written}: explain “${fact}” in a sentence.`, points: [fact.toLowerCase()], page: page.page, explanation: `It says “${fact}”.` };
       }
       return {
         form: 'choice',
         level: kind,
-        question: `Question ${i + 1}: which is on slide ${page.page}?`,
+        question: `Question ${++this.written}: which is on the slide that says “${fact}”?`,
         options: [fact, `Not ${fact}`, `Neither (${i + 1})`, `Both (${i + 1})`],
         answer: 0,
         page: page.page,
