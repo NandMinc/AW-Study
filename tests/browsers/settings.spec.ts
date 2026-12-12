@@ -1,9 +1,8 @@
-// Settings on one page (#79, restyle step 4): the AI sign-in check and Compare models, through the real
+// Settings on one page (#79, restyle step 4): the AI sign-in check, through the real
 // screens on desktop, an Android phone and an iPhone. The test answers /ai/ itself: nothing is spent
 // or sent.
 import { expect, test, type Page } from './fixtures';
-import { numberedSlides } from '../../src/viewer/test-pdf';
-import { addClass, navBar, pdfFile, watchProblems } from './class-helpers';
+import { navBar, watchProblems } from './class-helpers';
 import { openUnlocked } from './lock-helpers';
 
 test.use({ serviceWorkers: 'block' }); // Playwright's routing doesn't see a service worker's requests
@@ -43,34 +42,4 @@ test('Settings checks the AI sign-in only when asked, and says signed in, signed
   expect(asked).toHaveLength(3);
   // The browser logs the answers we asked for (401, 403); nothing else may go wrong
   expect((await problems()).filter((p) => !/status of (401|403)/.test(p))).toEqual([]);
-});
-
-test('Compare models in Settings opens a recent lecture’s quiz screen with the comparison showing', async ({ page }) => {
-  const problems = await watchProblems(page);
-  await page.route('**/ai/**', (route) => route.abort()); // nothing is run in this test
-  await openUnlocked(page);
-  await toSettings(page);
-  await expect(page.getByText('Nothing to compare yet')).toBeVisible();
-
-  await addClass(page, 'BIO 110');
-  await page.getByRole('button', { name: 'What was covered?' }).click();
-  const form = page.getByRole('form', { name: 'What was covered?' });
-  await form.getByLabel('Upload the slides (PDF)').setInputFiles(pdfFile('Cells.pdf', numberedSlides(4)));
-  await form.getByLabel('Lecture date').fill('2026-11-16');
-  await form.getByLabel('Minutes').fill('50');
-  await form.getByLabel('First slide').fill('2');
-  await form.getByLabel('Last slide').fill('4');
-  await form.getByLabel(/Make quiz questions now/).uncheck();
-  await form.getByRole('button', { name: 'Save lecture' }).click();
-  await expect(page.getByTestId('lecture-row')).toContainText('Cells, slides 2–4');
-  await page.getByRole('link', { name: '← Classes' }).click();
-
-  await toSettings(page);
-  const choices = page.getByRole('list', { name: 'Compare models' });
-  await expect(choices.getByRole('link')).toHaveText(['BIO 110: Cells, slides 2–4']);
-  await choices.getByRole('link').click();
-  await expect(page).toHaveURL(/#\/class\/[^/]+\/quiz\/[^/]+\/compare$/);
-  await expect(page.getByRole('heading', { level: 2, name: /Quiz: Cells/ })).toBeVisible();
-  await expect(page.getByRole('region', { name: 'Compare models' })).toBeVisible();
-  expect(await problems()).toEqual([]);
 });

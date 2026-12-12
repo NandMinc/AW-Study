@@ -1,7 +1,6 @@
 // A stand-in AiBackend for tests and for building screens: answers instantly from the slide text,
 // sends nothing anywhere, costs nothing. It records every request, and can be told to fail.
-import type { Level } from '../types/quiz';
-import type { StyleGuideContent } from '../types/style';
+import type { Level } from '../types/box';
 import {
   AiError,
   type AiBackend,
@@ -15,7 +14,6 @@ import {
   type MakeQuestionsRequest,
   type PageReadingResult,
   type ReadPageRequest,
-  type StyleRequest,
   type WrittenQuestion,
   type WrittenRequest,
 } from './backend';
@@ -26,7 +24,6 @@ export type FakeCall =
   | { job: 'makeWrittenQuestions'; request: WrittenRequest }
   | { job: 'gradeAnswer'; request: GradeRequest }
   | { job: 'gradeMany'; request: GradeManyRequest }
-  | { job: 'makeStyleGuide'; request: StyleRequest }
   | { job: 'explain'; request: ExplainRequest }
   | { job: 'ask'; request: AskRequest }
   | { job: 'readPage'; request: ReadPageRequest };
@@ -95,15 +92,6 @@ export class FakeAiBackend implements AiBackend {
     });
   }
 
-  async makeStyleGuide(request: StyleRequest): Promise<StyleGuideContent> {
-    this.record({ job: 'makeStyleGuide', request });
-    const pastExams = request.materials.filter((m) => m.kind === 'past-exam').length;
-    return {
-      tests: `${request.className}'s exam, from ${pastExams} past exam${pastExams === 1 ? '' : 's'} and ${request.lectures.length} lecture${request.lectures.length === 1 ? '' : 's'}.`,
-      levels: ['Recall a term.', 'Apply an idea.', 'Explain why.'],
-      shortShare: 0.3,
-    };
-  }
 
   async explain(request: ExplainRequest) {
     this.record({ job: 'explain', request });
