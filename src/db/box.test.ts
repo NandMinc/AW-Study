@@ -120,6 +120,23 @@ describe.each(['before setup (plain)', 'encrypted'] as const)('the black box sto
       expect((await store.renameFile(file.id, 'Bonds')).title).toBe('Bonds');
     });
 
+    it('lists files in the order they were added, even when the clock doesn’t move (#221)', async () => {
+      // Ids that count down, so a tie broken by id would list them backwards
+      let next = 100;
+      const own = await openStudyStore({ name: `box-order-${++counter}`, deps: { newId: () => `id-${--next}`, clock: () => T0 } });
+      try {
+        const course = await own.createCourse({ name: 'C' });
+        const added: string[] = [];
+        for (const title of ['one', 'two', 'three', 'four']) {
+          added.push((await own.addFile({ courseId: course.id, title, fileName: `${title}.pdf`, data: fakePdf(), pages: testPages(1) })).id);
+        }
+        expect((await own.listFiles(course.id)).map((f) => f.id)).toEqual(added);
+        expect((await own.listFiles(course.id)).map((f) => Date.parse(f.createdAt) - T0.getTime())).toEqual([0, 1, 2, 3]);
+      } finally {
+        own.close();
+      }
+    });
+
     it('refuses what isn’t a PDF, has no pages, pages out of order, or a page without a fingerprint', async () => {
       const course = await store.createCourse({ name: 'C' });
       const base = { courseId: course.id, title: 'T', fileName: 't.pdf', data: fakePdf(), pages: testPages(2) };
