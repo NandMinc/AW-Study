@@ -49,7 +49,14 @@ export const MAX_FILE_BYTES = 110 * 1024 * 1024; // a sealed 100 MB PDF (Honed's
 export const MAX_ACCOUNT_FILE_BYTES = 5 * 1024 * 1024 * 1024; // in the testing phase
 const FILE_PATH = /^\/api\/files\/([\w-]{1,64})\/(pdf|pages)$/;
 // material and examStyle: #120 (a class's other documents and its exam style); pageReading: #168 (what the AI read on a page)
-const ENTITIES = new Set(['course', 'exam', 'slideDeck', 'lecture', 'section', 'question', 'quizAttempt', 'studySession', 'settings', 'annotation', 'material', 'examStyle', 'pageReading']);
+// The black box rebuild (#202): file, topicMap, attempt and usage are new. The prototype's names stay accepted until
+// task 13 wipes the server's data (docs/DESIGN.md "Fresh start").
+const ENTITIES = new Set([
+  'course', 'file', 'pageReading', 'topicMap', 'question', 'attempt', 'usage',
+  'exam', 'slideDeck', 'lecture', 'section', 'quizAttempt', 'studySession', 'settings', 'annotation', 'material', 'examStyle',
+]);
+/** Entities whose delete takes their stored files (#108): a file (#202), and the prototype's decks and materials (#120). */
+const WITH_FILES = new Set(['file', 'slideDeck', 'material']);
 const ID = /^[\w-]{1,64}$/;
 const B64URL = /^[\w-]*$/;
 const TOUCH_EVERY_MS = 3_600_000; // a session's "last used" is saved at most hourly
@@ -465,11 +472,10 @@ export function createSync({ db, google, allowedEmails, appOrigin, filesDir, log
         db.exec('ROLLBACK');
         throw err;
       }
-      // A deck deleted on a device: its files go too (#108). (The hint is all the server can read; at worst a
-      // wrong one removes this account's own files, which the device that has them uploads again.)
+      // A file deleted on a device: its stored PDF and pages go too (#108). (The hint is all the server can read; at
+      // worst a wrong one removes this account's own files, which the device that has them uploads again.)
       for (const c of list) {
-        // A class material's files (#120) are kept the same way, by its id
-        if ((c.entity !== 'slideDeck' && c.entity !== 'material') || c.op !== 'delete' || !filesDir) continue;
+        if (!WITH_FILES.has(c.entity) || c.op !== 'delete' || !filesDir) continue;
         q.deleteDeckFiles.run(s.account_id, c.entityId);
         for (const kind of ['pdf', 'pages']) await unlink(join(filesDir, s.account_id, `${c.entityId}.${kind}`)).catch(() => {});
       }

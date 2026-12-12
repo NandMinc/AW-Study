@@ -5,64 +5,36 @@
 // between the user's old version and the new one, in order. Never edit a step that has shipped:
 // users' devices already ran it. Add a new one.
 //
+// Step 11 (Dec 12, 2026, #202) is the black box rebuild's fresh start (docs/DESIGN.md "Fresh start"): it deletes
+// every store of the prototype, clears the change log and the keyring (the device is set up again), and makes the
+// stores in src/types/box.ts. Steps 1-10 still run first on an old device, exactly as they shipped.
+//
 // Records are stored in one of two forms (docs/SECURITY.md):
-// - Plain (a Course, SlideDeck, Lecture ... as in src/types/lecture.ts): before the user sets up
+// - Plain (a Course, ClassFile, Topic map ... as in src/types/box.ts): before the user sets up
 //   encryption, and for data that setUp hasn't encrypted yet.
-// - Sealed (the Sealed* types below): only the fields the indexes need stay readable; everything
-//   else is in `enc`, AES-GCM encrypted with the data key. A record is sealed exactly when it has
-//   an `enc` field.
+// - Sealed: only the fields the indexes need stay readable (docs/SECURITY.md "After the black box
+//   rebuild"); everything else is in `enc`, AES-GCM encrypted with the data key. A record is sealed
+//   exactly when it has an `enc` field.
 import { openDB, type DBSchema, type IDBPDatabase, type IDBPTransaction } from 'idb';
-import type { Annotation } from '../types/annotation';
+import type { Attempt, ClassFile, Course, FilePage, PageReading, PracticeQuestion, TopicMap, UsageRecord } from '../types/box';
 import type { EncryptedRecord } from '../types/crypto';
-import type { Course, Exam, Lecture, Section, SlideDeck } from '../types/lecture';
-import type { StudySession, StudySettings } from '../types/plan';
-import type { Question, QuizAttempt } from '../types/quiz';
-import type { PageReading } from '../types/reading';
-import type { ClassMaterial, ExamStyle } from '../types/style';
 
 export const DB_NAME = 'honed';
-export const DB_VERSION = 10;
+export const DB_VERSION = 11;
 
 /**
- * One row of the change log: every write, in order, with the device that made it. v2's sync ships
- * these between devices (encrypted). `data` is the whole record after a put, null after a delete.
+ * One row of the change log: every write, in order, with the device that made it. Sync ships these between devices
+ * (encrypted). `data` is the whole record after a put, null after a delete; never file bytes or pages.
  */
 export interface ChangeRecord {
   seq?: number; // local order, given by IndexedDB
   id: string;
   deviceId: string;
   at: string;
-  entity:
-    | 'course'
-    | 'exam'
-    | 'slideDeck'
-    | 'lecture'
-    | 'section'
-    | 'question'
-    | 'quizAttempt'
-    | 'studySession'
-    | 'settings'
-    | 'annotation'
-    | 'material'
-    | 'examStyle'
-    | 'pageReading';
+  entity: 'course' | 'file' | 'pageReading' | 'topicMap' | 'question' | 'attempt' | 'usage';
   entityId: string;
   op: 'put' | 'delete';
-  data:
-    | Course
-    | Exam
-    | SlideDeck
-    | Lecture
-    | Section
-    | Question
-    | QuizAttempt
-    | StudySession
-    | (StudySettings & { id: string })
-    | Annotation
-    | ClassMaterial
-    | StoredExamStyle
-    | PageReading
-    | null; // never file bytes
+  data: Course | ClassFile | PageReading | TopicMap | PracticeQuestion | Attempt | UsageRecord | null;
 }
 
 export interface SealedChange {
@@ -75,183 +47,53 @@ export interface SealedChange {
   enc: EncryptedRecord;
 }
 
-// --- Milestone 4 (#24): lectures. Readable fields as in docs/SECURITY.md ---
+/** A record as stored once sealed: its readable fields (docs/SECURITY.md) and `enc`. */
+export interface Sealed {
+  id: string;
+  courseId?: string;
+  fileId?: string;
+  enc: EncryptedRecord;
+}
 
-export interface SealedCourse {
-  id: string;
-  enc: EncryptedRecord;
-}
-export interface SealedExam {
-  id: string;
-  courseId: string;
-  date: string;
-  enc: EncryptedRecord;
-}
-export interface SealedSlideDeck {
-  id: string;
-  courseId: string;
-  enc: EncryptedRecord;
-}
-/** A deck's PDF. Plain before setup; sealed with encryptBytes (raw bytes, not JSON). */
-export interface DeckFile {
-  id: string; // the deck's id
+/** A file's PDF. Plain before setup; sealed with encryptBytes (raw bytes, not JSON). */
+export interface FileData {
+  id: string; // the file's id
   data: Uint8Array;
 }
-export interface SealedDeckFile {
-  id: string;
-  enc: EncryptedRecord;
-}
-/** A deck's page text, in page order. */
-export interface DeckPages {
-  id: string; // the deck's id
-  pages: string[];
-}
-export interface SealedDeckPages {
-  id: string;
-  enc: EncryptedRecord;
-}
-export interface SealedLecture {
-  id: string;
-  courseId: string;
-  date: string;
-  enc: EncryptedRecord;
-}
-export interface SealedSection {
-  id: string;
-  courseId: string;
-  lectureId: string;
-  deckId: string;
-  nextDue: string | null; // a copy of schedule.nextDue, readable for the planner
-  enc: EncryptedRecord;
-}
 
-// --- Quizzes (#40). Readable fields as in docs/SECURITY.md ---
-
-export interface SealedQuestion {
-  id: string;
-  courseId: string;
-  sectionId: string;
-  enc: EncryptedRecord;
-}
-export interface SealedQuizAttempt {
-  id: string;
-  courseId: string;
-  sectionId: string;
-  enc: EncryptedRecord;
-}
-
-// --- Planning (#47) ---
-
-export interface SealedStudySession {
-  id: string;
-  courseId: string;
-  sectionId: string;
-  enc: EncryptedRecord;
-}
-/** Settings records by name: "study" holds StudySettings. */
-export interface SealedSettings {
-  id: string;
-  enc: EncryptedRecord;
-}
-
-// --- Annotations (#56) ---
-
-export interface SealedAnnotation {
-  id: string;
-  courseId: string;
-  deckId: string;
-  enc: EncryptedRecord; // the page is inside
-}
-
-// --- Exam style (#120): class materials and each class's exam style. Readable fields as in docs/SECURITY.md ---
-
-export interface SealedMaterial {
-  id: string;
-  courseId: string;
-  enc: EncryptedRecord;
-}
-/** A material's file. Plain before setup; sealed with encryptBytes (raw bytes), like a deck's PDF. */
-export interface MaterialFile {
-  id: string; // the material's id
-  data: Uint8Array;
-}
-/** A material's text, per page (a text file: one page). */
-export interface MaterialPages {
-  id: string; // the material's id
-  pages: string[];
-}
-/** A class's exam style as stored, under examStyleId(its class): one per class, the same id on every device. */
-export type StoredExamStyle = ExamStyle & { id: string };
-/**
- * The id a class's exam style is stored under. Not the class's own id: sync finds a record's latest change by its
- * id alone, so sharing the class's id made the class's changes and its style's overrule each other.
- */
-export const examStyleId = (courseId: string) => `style-${courseId}`;
-export interface SealedExamStyle {
-  id: string;
-  enc: EncryptedRecord;
-}
-
-// --- Page readings (#168): what the AI read on a deck's pictures. Readable fields as in docs/SECURITY.md ---
-
-export interface SealedPageReading {
-  id: string;
-  courseId: string;
-  deckId: string;
-  enc: EncryptedRecord; // the page and the reading are inside
+/** A file's pages, as sorted on the device when it was added. */
+export interface FilePages {
+  id: string; // the file's id
+  pages: FilePage[];
 }
 
 export interface HonedSchema extends DBSchema {
   // deviceId (string), keyring (Keyring), keycheck (EncryptedRecord), migration ('running'),
-  // remembered (RememberedKey, #99), sync (SyncState, #105)
+  // remembered (RememberedKey, #99), sync (SyncState, #105), syncFiles (string[], #108)
   meta: { key: string; value: { key: string; value: unknown } };
   changes: { key: number; value: ChangeRecord | SealedChange; indexes: { byId: string; byEntity: string } };
-  courses: { key: string; value: Course | SealedCourse };
-  exams: { key: string; value: Exam | SealedExam; indexes: { byCourse: string } };
-  slideDecks: { key: string; value: SlideDeck | SealedSlideDeck; indexes: { byCourse: string } };
-  deckFiles: { key: string; value: DeckFile | SealedDeckFile };
-  deckPages: { key: string; value: DeckPages | SealedDeckPages };
-  lectures: { key: string; value: Lecture | SealedLecture; indexes: { byCourse: string } };
-  sections: {
-    key: string;
-    value: Section | SealedSection;
-    indexes: { byCourse: string; byLecture: string; byDeck: string };
-  };
-  questions: { key: string; value: Question | SealedQuestion; indexes: { byCourse: string; bySection: string } };
-  quizAttempts: { key: string; value: QuizAttempt | SealedQuizAttempt; indexes: { byCourse: string; bySection: string } };
-  studySessions: { key: string; value: StudySession | SealedStudySession; indexes: { byCourse: string; bySection: string } };
-  settings: { key: string; value: (StudySettings & { id: string }) | SealedSettings };
-  annotations: { key: string; value: Annotation | SealedAnnotation; indexes: { byCourse: string; byDeck: string } };
-  materials: { key: string; value: ClassMaterial | SealedMaterial; indexes: { byCourse: string } };
-  materialFiles: { key: string; value: MaterialFile | SealedDeckFile };
-  materialPages: { key: string; value: MaterialPages | SealedDeckPages };
-  examStyles: { key: string; value: StoredExamStyle | SealedExamStyle };
-  pageReadings: { key: string; value: PageReading | SealedPageReading; indexes: { byCourse: string; byDeck: string } };
+  courses: { key: string; value: Course | Sealed };
+  files: { key: string; value: ClassFile | Sealed; indexes: { byCourse: string } };
+  fileData: { key: string; value: FileData | Sealed };
+  filePages: { key: string; value: FilePages | Sealed };
+  pageReadings: { key: string; value: PageReading | Sealed; indexes: { byCourse: string; byFile: string } };
+  topicMaps: { key: string; value: TopicMap | Sealed; indexes: { byCourse: string } };
+  questions: { key: string; value: PracticeQuestion | Sealed; indexes: { byCourse: string } };
+  attempts: { key: string; value: Attempt | Sealed; indexes: { byCourse: string } };
+  usage: { key: string; value: UsageRecord | Sealed };
 }
 
 export type HonedDb = IDBPDatabase<HonedSchema>;
-export type RecordStore =
-  | 'changes'
-  | 'courses'
-  | 'exams'
-  | 'slideDecks'
-  | 'deckFiles'
-  | 'deckPages'
-  | 'lectures'
-  | 'sections'
-  | 'questions'
-  | 'quizAttempts'
-  | 'studySessions'
-  | 'settings'
-  | 'annotations'
-  | 'materials'
-  | 'materialFiles'
-  | 'materialPages'
-  | 'examStyles'
-  | 'pageReadings';
+export type RecordStore = 'changes' | 'courses' | 'files' | 'fileData' | 'filePages' | 'pageReadings' | 'topicMaps' | 'questions' | 'attempts' | 'usage';
 /** Every store of records (everything but meta): what setUp seals and backups (#18) copy. */
-export const RECORD_STORES: RecordStore[] = [
-  'changes',
+export const RECORD_STORES: RecordStore[] = ['changes', 'courses', 'files', 'fileData', 'filePages', 'pageReadings', 'topicMaps', 'questions', 'attempts', 'usage'];
+
+/** Milestone 2's flashcard stores and change-log entities, dropped by step 4. */
+const FLASHCARD_STORES = ['decks', 'notes', 'cards', 'reviews'];
+const FLASHCARD_ENTITIES = new Set(['deck', 'note', 'card', 'review']);
+
+/** The prototype's stores (steps 3-10), deleted by step 11. `courses`, `questions` and `pageReadings` are made again. */
+const PROTOTYPE_STORES = [
   'courses',
   'exams',
   'slideDecks',
@@ -271,10 +113,6 @@ export const RECORD_STORES: RecordStore[] = [
   'pageReadings',
 ];
 
-/** Milestone 2's flashcard stores and change-log entities, dropped by step 4. */
-const FLASHCARD_STORES = ['decks', 'notes', 'cards', 'reviews'];
-const FLASHCARD_ENTITIES = new Set(['deck', 'note', 'card', 'review']);
-
 /** Deletes the change-log rows of these entities (their `entity` is readable even when sealed). */
 async function dropChanges(tx: IDBPTransaction<unknown, string[], 'versionchange'>, entities: Set<string>) {
   let cursor = await tx.objectStore('changes').openCursor();
@@ -284,10 +122,19 @@ async function dropChanges(tx: IDBPTransaction<unknown, string[], 'versionchange
   }
 }
 
+/** Step 11's fresh start in `meta`: everything but this device's id goes (the keyring too: the device is set up again). */
+async function clearMetaButDevice(tx: IDBPTransaction<unknown, string[], 'versionchange'>) {
+  let cursor = await tx.objectStore('meta').openCursor();
+  while (cursor) {
+    if (cursor.key !== 'deviceId') await cursor.delete();
+    cursor = await cursor.continue();
+  }
+}
+
 export async function openHonedDb(name: string = DB_NAME): Promise<HonedDb> {
   const db = await openDB<HonedSchema>(name, DB_VERSION, {
     upgrade(typed, oldVersion, _newVersion, tx) {
-      // Steps 1-3 made stores that are gone now (step 4), so they talk to the database untyped
+      // Steps 1-10 made stores that are gone now (steps 4 and 11), so they talk to the database untyped
       const db = typed as unknown as IDBPDatabase;
       // Step 1 (Nov 18, 2026): the first schema
       if (oldVersion < 1) {
@@ -365,6 +212,26 @@ export async function openHonedDb(name: string = DB_NAME): Promise<HonedDb> {
         const readings = db.createObjectStore('pageReadings', { keyPath: 'id' });
         readings.createIndex('byCourse', 'courseId');
         readings.createIndex('byDeck', 'deckId');
+      }
+      // Step 11 (Dec 12, 2026, #202): the black box rebuild's fresh start (docs/DESIGN.md). No migration: every
+      // store of the prototype goes, the change log and the keyring are cleared (the device is set up again; its id
+      // stays), and the stores in src/types/box.ts are made, with the readable fields in docs/SECURITY.md.
+      if (oldVersion < 11) {
+        for (const name of PROTOTYPE_STORES) if (db.objectStoreNames.contains(name)) db.deleteObjectStore(name);
+        const vtx = tx as unknown as IDBPTransaction<unknown, string[], 'versionchange'>;
+        void vtx.objectStore('changes').clear();
+        void clearMetaButDevice(vtx);
+        db.createObjectStore('courses', { keyPath: 'id' });
+        db.createObjectStore('files', { keyPath: 'id' }).createIndex('byCourse', 'courseId');
+        db.createObjectStore('fileData', { keyPath: 'id' });
+        db.createObjectStore('filePages', { keyPath: 'id' });
+        const readings = db.createObjectStore('pageReadings', { keyPath: 'id' });
+        readings.createIndex('byCourse', 'courseId');
+        readings.createIndex('byFile', 'fileId');
+        db.createObjectStore('topicMaps', { keyPath: 'id' }).createIndex('byCourse', 'courseId');
+        db.createObjectStore('questions', { keyPath: 'id' }).createIndex('byCourse', 'courseId');
+        db.createObjectStore('attempts', { keyPath: 'id' }).createIndex('byCourse', 'courseId');
+        db.createObjectStore('usage', { keyPath: 'id' });
       }
     },
   });

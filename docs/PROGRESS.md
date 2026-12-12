@@ -214,6 +214,15 @@ the "Test and publish" run on `main` to finish, then press Update.
   cuts each page to a share of a 300,000-character budget so a whole term fits one Sonnet request. 22 tests; 6
   deliberate breaks, all caught.
 
+- **Dec 12 (#202):** Task 3, the fresh start. Schema step 11 deletes the prototype's stores, clears the change log and
+  the keyring (the device sets up again; its device id stays) and makes the black box's: courses, files, fileData,
+  filePages, pageReadings, topicMaps, questions, attempts, usage. `src/db/box.ts` is the `BoxStore`, sealed per
+  SECURITY.md, every write in the change log; sync and backup (format 2: older backups refused) carry the new records,
+  and the sync server takes the new kinds (the old ones until task 13's wipe). Removed: the planner, sections, lectures,
+  exams, the quiz and practice screens, the viewer's screens and notes, exam style, the tour, the after-class popup and
+  Compare models, with their tests. The home page is a stand-in class list (add, delete) until #209. A topic keeps its
+  lineage, so a later mapping may name topics an earlier one retired (the contract comment says so now). 25 deliberate
+  breaks in `box.test.ts`, all caught.
 - **Dec 12 (#201):** The black box contracts, `src/types/box.ts`: `Course` (a name), `ClassFile` and `FilePage` (with
   its sort and fingerprints), `PageReading` per file page, `Topic` and `TopicMap` (stable ids, course position,
   source pages, lineage: `mergedFrom`, `splitFrom`, retired ids with `replacedBy`, never reused), `PracticeQuestion`
@@ -910,12 +919,9 @@ the "Test and publish" run on `main` to finish, then press Update.
   test that measures a box or a colour never catches a screen mid-slide. A test of motion turns it back on with
   `test.use({ contextOptions: { reducedMotion: 'no-preference' } })` (`motion.spec.ts`, the pill in `look.spec.ts`).
   The screen's wrapper (`main > .page`) is keyed by `pageKey`: a new key is a new screen and slides in.
-- **The nav bar must stay one element between the three main pages** (#143): its pill slides from the old page to
+- **The nav bar must stay one element between the main pages** (#143): its pill slides from the old page to
   the new one only because React keeps the same `<nav>`. Don't give `NavBar` a `key`, or render it inside each page.
   Hover styles go inside `@media (hover: hover)`, or a phone keeps a tapped button "hovered".
-- **Browser tests start past the first run** (#136): `playwright.config.ts` gives every test's context localStorage
-  saying the tour was seen and Getting started skipped (for 127.0.0.1 and localhost). A test that makes its own
-  context with `browser.newContext()` doesn't get it, so the tour opens there: pass the same `storageState`.
 - Breaking code on purpose for a browser test: check the build still succeeds (`npm run build` type-checks), or the test runs the last good build and passes (#123).
 - **A popup's Escape key: add the listener in `useLayoutEffect`, not `useEffect`** (#129). `useEffect` runs after the
   browser paints, so a test (or a quick person) can see the popup and press Escape before the listener exists.
@@ -932,12 +938,6 @@ the "Test and publish" run on `main` to finish, then press Update.
 - **Playwright's `getByRole(..., { name: 'Classes' })` matches any name *containing* "classes", any
   case**, so "Lock your classes and slides" on the setup screen passed for the Classes page's heading
   (found in #68). Use `exact: true` for headings and links whose words appear elsewhere.
-- **On a phone, the slides have a fixed height with the notes panel under them (`annotate.css`), so
-  anything that makes the viewer's bar taller pushes the thumbnails over the panel**, where they catch
-  taps meant for Box and Pin a note. The restyle's roomier pill buttons and the wider Lexend did it on
-  the iPhone (#68): the bar's buttons are compact on purpose (`viewer.css`, `.sv-bar button`). The
-  iPhone run of `annotations.spec.ts` catches it (a click that waits forever on "intercepts pointer
-  events").
 - **On an iPhone, a passkey saved to Chrome (Google Password Manager) can't be trusted for unlocking.**
   Nathan's (Nov 19) unlocked once, then every try through "More from Chrome…" ended in "cancelled or
   timed out" (`NotAllowedError`). A new one saved to Apple's Passwords works. Exact cause unknown (PRF
@@ -945,9 +945,6 @@ the "Test and publish" run on `main` to finish, then press Update.
 - **An iPhone Home Screen app opens a `target="_blank"` link to our own site inside itself, with no Back
   button.** Anything a link opens (like Access sign-in) must offer a way back into the app.
 
-- **Anything that resizes the slide redraws its text layer, which drops the user's selection.** Don't
-  change the viewer's size while words may be selected (the notes panel waits for the press to end).
-  Mouse drags that start on words are never swipes (`SlideViewer` gestures).
 - **PDF.js: use the legacy build** (`pdfjs-dist/legacy/build/pdf.mjs`, and its worker). The
   modern build of PDF.js 6 needs `Uint8Array.prototype.toHex` (Chrome 140, Safari 18.2, Node 25)
   and `Promise.try`, so it fails in Node 24 and on older iPhones. In v6, `destroy()` is on the

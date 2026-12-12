@@ -813,6 +813,16 @@ describe('sync: changes (#105)', () => {
     expect(await (await matt.go('/api/changes?after=0')).json()).toMatchObject({ changes: [{ id: 'c1' }] });
   });
 
+  it('takes every kind of black box record (#202)', async () => {
+    const b = browser();
+    await signIn(b, NATHAN);
+    const kinds = ['course', 'file', 'pageReading', 'topicMap', 'question', 'attempt', 'usage'];
+    const res = await b.send('POST', '/api/changes', { changes: kinds.map((entity, i) => change(i + 1, { entity })) });
+    expect(res.status).toBe(200);
+    const all = await (await b.go('/api/changes?after=0')).json();
+    expect(all.changes.map((c) => c.entity)).toEqual(kinds);
+  });
+
   it('refuses badly formed changes, and takes a whole batch or none of it', async () => {
     const b = browser();
     await signIn(b, NATHAN);
@@ -917,13 +927,13 @@ describe('sync: slide files (#108)', () => {
     expect(db.prepare('SELECT COUNT(*) AS n FROM files').get().n).toBe(0);
   });
 
-  it('a deck deleted on a device takes its files with it; so does deleting the account', async () => {
+  it('a file deleted on a device takes its files with it; so does deleting the account', async () => {
     const b = browser();
     await signIn(b, NATHAN);
     await put(b, '/api/files/deck1/pdf', bytes(50));
     await put(b, '/api/files/deck1/pages', bytes(5));
     await put(b, '/api/files/deck2/pdf', bytes(50));
-    const del = { id: 'del1', entity: 'slideDeck', entityId: 'deck1', op: 'delete', at: '2026-11-21T01:00:00.000Z', iv: 'aaaaaaaaaaaaaaaa', ct: 'sealed' };
+    const del = { id: 'del1', entity: 'file', entityId: 'deck1', op: 'delete', at: '2026-11-21T01:00:00.000Z', iv: 'aaaaaaaaaaaaaaaa', ct: 'sealed' };
     await b.send('POST', '/api/changes', { changes: [del] });
     expect((await b.go('/api/files/deck1/pdf')).status).toBe(404);
     expect((await b.go('/api/files/deck1/pages')).status).toBe(404);

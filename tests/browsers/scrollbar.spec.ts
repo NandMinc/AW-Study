@@ -1,5 +1,5 @@
 // #184 (bug report 8, Matt, Chrome on Windows): the nav bar shifted sideways on entering Settings. Settings is
-// taller than the window, so desktop Chrome gives it a classic scrollbar that Tasks (shorter) doesn't have; the
+// taller than the window, so desktop Chrome gives it a classic scrollbar that Classes (shorter) doesn't have; the
 // viewport loses the scrollbar's width and everything centred in it (the fixed nav bar, the page column) jumps by
 // half of that. Now every page keeps the scrollbar's space (`scrollbar-gutter: stable` on html, src/app.css).
 //
@@ -16,7 +16,7 @@ test('the nav bar and the page stay put between a short page and a long one with
   const browser = await playwright.chromium.launch({ ignoreDefaultArgs: ['--hide-scrollbars'] });
   try {
     const { baseURL, storageState, contextOptions } = testInfo.project.use;
-    // Short enough that Settings scrolls and the empty Tasks page doesn't
+    // Short enough that Settings scrolls and the empty Classes page doesn't
     const context = await browser.newContext({ ...contextOptions, baseURL, storageState, viewport: { width: 1280, height: 720 } });
     await fastKdf(context);
     const page = await context.newPage();
@@ -33,18 +33,18 @@ test('the nav bar and the page stay put between a short page and a long one with
       return { barX: bar.x, titleX: title.x, scrolls, gutter };
     };
 
-    const tasks = await where('Tasks');
+    const classes = await where('Classes');
     await nav.getByRole('link', { name: 'Settings' }).click();
     await expect(page.getByRole('button', { name: 'Lock now' })).toBeVisible(); // Settings fully drawn
     const settings = await where('Settings');
 
-    // The setup this test needs: Tasks fits, Settings scrolls, and the scrollbar really takes space
-    expect(tasks.scrolls).toBe(false);
+    // The setup this test needs: Classes fits, Settings scrolls, and the scrollbar really takes space
+    expect(classes.scrolls).toBe(false);
     expect(settings.scrolls).toBe(true);
     expect(settings.gutter).toBeGreaterThan(0);
 
-    expect(settings.barX).toBe(tasks.barX);
-    expect(settings.titleX).toBe(tasks.titleX);
+    expect(settings.barX).toBe(classes.barX);
+    expect(settings.titleX).toBe(classes.titleX);
     await context.close();
   } finally {
     await browser.close();

@@ -53,7 +53,7 @@ export default defineConfig({
     rollupOptions: {
       // The app, and a page that shows the slide viewer on its own (src/viewer/demo.tsx) until the
       // lecture screens use it (#26); the browser tests drive it.
-      input: { main: 'index.html', viewer: 'viewer-demo.html' },
+      input: { main: 'index.html' },
     },
   },
   plugins: [

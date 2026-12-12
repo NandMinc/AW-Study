@@ -136,8 +136,8 @@ export function bytesToSealed(data: Uint8Array): EncryptedRecord {
   return { v: 1, iv: data.slice(1, 13), ct: data.slice(13) };
 }
 
-async function putFile(fetcher: Fetch, deckId: string, kind: 'pdf' | 'pages', sealed: EncryptedRecord): Promise<void> {
-  const res = await call(fetcher, `/api/files/${encodeURIComponent(deckId)}/${kind}`, {
+async function putFile(fetcher: Fetch, fileId: string, kind: 'pdf' | 'pages', sealed: EncryptedRecord): Promise<void> {
+  const res = await call(fetcher, `/api/files/${encodeURIComponent(fileId)}/${kind}`, {
     method: 'PUT',
     headers: { 'Content-Type': 'application/octet-stream' },
     body: sealedToBytes(sealed),
@@ -146,27 +146,27 @@ async function putFile(fetcher: Fetch, deckId: string, kind: 'pdf' | 'pages', se
   if (!res.ok) throw new SyncError('server', 'The sync server didn’t take a slide file. Try again.');
 }
 
-/** Sends the files of decks this device has and the server doesn't yet, one deck at a time. */
+/** Sends the files this device has and the server doesn't yet, one at a time. */
 export async function uploadFiles(store: StudyStore, fetcher: Fetch = fetch): Promise<number> {
   let sent = 0;
-  for (const deckId of await store.filesToUpload()) {
-    const files = await store.sealedDeckFiles(deckId);
+  for (const fileId of await store.filesToUpload()) {
+    const files = await store.sealedFiles(fileId);
     if (!files) continue;
-    await putFile(fetcher, deckId, 'pdf', files.pdf);
-    if (files.pages) await putFile(fetcher, deckId, 'pages', files.pages);
-    await store.markFilesUp(deckId);
+    await putFile(fetcher, fileId, 'pdf', files.pdf);
+    if (files.pages) await putFile(fetcher, fileId, 'pages', files.pages);
+    await store.markFilesUp(fileId);
     sent++;
   }
   return sent;
 }
 
 /**
- * A deck's file from the server, sealed (the store opens it), or null if it isn't there yet or sync is off on
- * this device. The store calls this when a deck's file isn't here (store.setFileSource).
+ * A file's PDF or pages from the server, sealed (the store opens it), or null if it isn't there yet or sync is off on
+ * this device. The store calls this when a file's bytes aren't here (store.setFileSource).
  */
-export async function fetchSealedFile(store: StudyStore, deckId: string, kind: 'pdf' | 'pages', fetcher: Fetch = fetch): Promise<EncryptedRecord | null> {
+export async function fetchSealedFile(store: StudyStore, fileId: string, kind: 'pdf' | 'pages', fetcher: Fetch = fetch): Promise<EncryptedRecord | null> {
   if (!(await store.getSyncState())) return null;
-  const res = await call(fetcher, `/api/files/${encodeURIComponent(deckId)}/${kind}`, { headers: { Accept: 'application/octet-stream' } });
+  const res = await call(fetcher, `/api/files/${encodeURIComponent(fileId)}/${kind}`, { headers: { Accept: 'application/octet-stream' } });
   if (res.status === 404) return null;
   if (!res.ok) throw new SyncError('server', 'The sync server didn’t send the slides. Try again.');
   return bytesToSealed(new Uint8Array(await res.arrayBuffer()));

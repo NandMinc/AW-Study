@@ -15,12 +15,12 @@ function watchErrors(page: Page): string[] {
   return errors;
 }
 
-test('opens with today’s study day and no errors', async ({ page }) => {
+test('opens with its footer drawn and no errors', async ({ page }) => {
   const errors = watchErrors(page);
   await page.goto('/');
   await expect(page).toHaveTitle(APP_NAME); // the %APP_NAME% placeholder was filled in
   await expect(page.getByRole('heading', { name: APP_NAME })).toBeVisible();
-  await expect(page.getByTestId('study-day')).toHaveText(/^\d{4}-\d{2}-\d{2}$/);
+  await expect(page.getByRole('contentinfo')).toContainText('stay on this device');
   await expect(page.getByTestId('offline-status')).toHaveText(/Ready/);
   expect(errors).toEqual([]);
 });
@@ -61,7 +61,7 @@ test('opens with no connection once it has been visited', async ({ page, context
   await context.setOffline(true);
   await page.reload();
   await expect(page.getByRole('heading', { name: APP_NAME })).toBeVisible();
-  await expect(page.getByTestId('study-day')).toHaveText(/^\d{4}-\d{2}-\d{2}$/);
+  await expect(page.getByRole('contentinfo')).toContainText('stay on this device');
   await context.setOffline(false);
   expect(errors).toEqual([]);
 });
