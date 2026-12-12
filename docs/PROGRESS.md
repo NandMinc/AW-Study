@@ -82,6 +82,7 @@ slides" and "M6: AI helper and quizzes":
 | Question prompts: level 3 needs working out; plain, exact wording | #164 | Matt's Claude | `LEVELS` and `STANDALONE` in `helper/jobs.mjs`, `tests/helper/helper.test.mjs`, the levels in `docs/DESIGN.md` | **Done** (PR #165). **The helper changed: press Update for `honed-ai`** |
 | App icon in the new colours: green on dark grey | #187 | Matt's Claude | `public/icons/` (the SVG and its PNGs), the background in `tools/make-icons.mjs`, the icon part of `docs/design/README.md` | **Done** (PR #188) |
 | Black box rebuild, task 1: the design PR (DESIGN.md rewritten, SECURITY.md's AI paths, CLAUDE.md) | #199 | Matt's Claude | `docs/DESIGN.md`, `docs/SECURITY.md` (the AI section, the background-work passages, backups), `CLAUDE.md` (the product paragraph, the schedule and AI rules), this file | **Done** (PR #200). Tasks 2-13: issues to make from DESIGN's Build order |
+| Black box task 2: the contracts | #201 | Matt's Claude | new `src/types/box.ts` (+ test), SECURITY.md's "After the black box rebuild" table and backup version 2, a Layout line in CLAUDE.md | **Done** (PR #213) |
 | UI design reference (`docs/design/`): the Tasks and Classes screens, colours, nav bar | #66 | Nathan's Claude | `docs/design/` | **Done** (this PR). The restyle follows in its own issues, in the README's order |
 | Design: read pictures at upload, and choose models by difficulty (reading and quizzes) | #151 | Nathan's Claude | `docs/DESIGN.md` ("Reading pictures and choosing models", a line of "Decisions so far") | **Done** (PR #152, Matt's OK). Built in its own issues, in the design's build order |
 | Reading pictures, step 1: model test (Haiku vs Sonnet vs Opus on real pages) | #155 | Nathan's Claude | new `tools/read-pages/` (the tool and the reading prompt), `tests/read-pages.test.mjs`, "Model test results" in `docs/DESIGN.md` | **Done** (this PR): a handout, a chemistry textbook and a statistics textbook |
@@ -188,6 +189,17 @@ the "Test and publish" run on `main` to finish, then press Update.
   the app. v2 adds end-to-end encrypted sync.
 
 ## Log (newest first)
+
+- **Dec 12 (#201):** The black box contracts, `src/types/box.ts`: `Course` (a name), `ClassFile` and `FilePage` (with
+  its sort and fingerprints), `PageReading` per file page, `Topic` and `TopicMap` (stable ids, course position,
+  source pages, lineage: `mergedFrom`, `splitFrom`, retired ids with `replacedBy`, never reused), `PracticeQuestion`
+  (topic, level, sources, `variantOf`, retired and flagged), `Attempt` (quiz or exam, each answer's topic and level,
+  the seed), the derived `TopicState` (FSRS card fields, stage, recall), `QuizPlan` (a reason per pick, ends and
+  extensions), `QuestionChat`, `UsageRecord`, and `BoxStore` with its rules. They sit beside the prototype's
+  contracts, which task 3 (#202) deletes with the code built on them, so the app still builds. SECURITY.md: the new
+  stores' table (less readable than before: no dates, no topic index) and backup format version 2. 7 deliberate
+  breaks, all caught (two only after a test was fixed: an example typed too loosely let a different error satisfy
+  `@ts-expect-error`).
 
 - **Dec 12 (#199):** Design PR for the black box rebuild. `docs/DESIGN.md` rewritten around Matt's spec (764 lines to
   540): the box's two halves, the topic map with stable ids and merge/split lineage, practice sets written as the
