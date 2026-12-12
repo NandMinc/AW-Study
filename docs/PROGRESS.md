@@ -4,11 +4,17 @@ The shared status board for everyone working on Honed: Matt, Nathan and each one
 **Read it at the start of every session. Update it in every PR** (your task's row, and a line in the
 log). The design is in `DESIGN.md`; how we work together is in `../CLAUDE.md` ("Working together").
 
-## Now (updated Nov 23, 2026)
+## Now (updated Dec 12, 2026)
 
-Milestones 3 to 9 are **done** (8, first run and after-class prompts: #129, #136; 9, exams: #86, #87). The restyle
-is finished, and so are accounts and sync (#93-#108). Now: **exam style and question levels** (DESIGN, #117): steps
-1-4 are **done** (#120, #121, #122, #123); the last is the quiz screen's short answers, #124.
+**The black box rebuild** (#199, agreed by Matt and Nathan on Dec 12): the student sees classes, uploads, quizzes, Give
+exam and a chat about one question; a hidden box maps each class into topics, writes practice sets as the student's
+frontier approaches them, tracks each topic with FSRS and assembles quizzes on the device. The design is
+`docs/DESIGN.md`; its "Build order" is 13 tasks, each to become an `agent-task` issue once the design PR (#200)
+merges. After tasks 1 and 2 there's an AI track (4, 5, 8, 9) and a device track (6, 7, 11), one per Claude.
+**Don't press Update between task 3 and task 10.**
+
+The prototype (milestones 1-9, Nov 17-28) is done and live; its rows and log below are history. #189 and #190 (exam
+context) are superseded by the rebuild.
 
 Milestone 3, **Lock it down** (done): encryption, the recovery key, persistent storage, backup and
 restore, in the GitHub milestone "M3: Lock it down".
@@ -75,6 +81,7 @@ slides" and "M6: AI helper and quizzes":
 | Question prompts: wrong options as long as the right one; skip summary slides | #158 | Matt's Claude | the `questions` and `written` prompts in `helper/jobs.mjs` (`SKIP_SLIDES`), `tests/helper/helper.test.mjs`, a line of `docs/DESIGN.md` | **Done** (PR #159). **The helper changed: press Update for `honed-ai`** |
 | Question prompts: level 3 needs working out; plain, exact wording | #164 | Matt's Claude | `LEVELS` and `STANDALONE` in `helper/jobs.mjs`, `tests/helper/helper.test.mjs`, the levels in `docs/DESIGN.md` | **Done** (PR #165). **The helper changed: press Update for `honed-ai`** |
 | App icon in the new colours: green on dark grey | #187 | Matt's Claude | `public/icons/` (the SVG and its PNGs), the background in `tools/make-icons.mjs`, the icon part of `docs/design/README.md` | **Done** (PR #188) |
+| Black box rebuild, task 1: the design PR (DESIGN.md rewritten, SECURITY.md's AI paths, CLAUDE.md) | #199 | Matt's Claude | `docs/DESIGN.md`, `docs/SECURITY.md` (the AI section, the background-work passages, backups), `CLAUDE.md` (the product paragraph, the schedule and AI rules), this file | **Done** (PR #200). Tasks 2-13: issues to make from DESIGN's Build order |
 | UI design reference (`docs/design/`): the Tasks and Classes screens, colours, nav bar | #66 | Nathan's Claude | `docs/design/` | **Done** (this PR). The restyle follows in its own issues, in the README's order |
 | Design: read pictures at upload, and choose models by difficulty (reading and quizzes) | #151 | Nathan's Claude | `docs/DESIGN.md` ("Reading pictures and choosing models", a line of "Decisions so far") | **Done** (PR #152, Matt's OK). Built in its own issues, in the design's build order |
 | Reading pictures, step 1: model test (Haiku vs Sonnet vs Opus on real pages) | #155 | Nathan's Claude | new `tools/read-pages/` (the tool and the reading prompt), `tests/read-pages.test.mjs`, "Model test results" in `docs/DESIGN.md` | **Done** (this PR): a handout, a chemistry textbook and a statistics textbook |
@@ -107,6 +114,7 @@ slides" and "M6: AI helper and quizzes":
 | 7 | Viewer tools: highlights, notes, explain, ask | **Done** (#56); not yet tried on a real phone |
 | 8 | First run (tutorial) and after-class prompts | **Done** (#129, #136); not yet tried on a real phone |
 | 9 | Exams: pulling forward, practice tests with AI-graded short answers | **Done** (#86, #87); not yet tried on a real phone |
+| 10 | The black box rebuild: topics, practice sets, FSRS, on-device quizzes, Give exam, Ask Claude, developer panel | **Designed** (#199, Dec 12); 13 tasks in DESIGN's Build order |
 
 ## Live
 
@@ -116,6 +124,12 @@ the "Test and publish" run on `main` to finish, then press Update.
 
 ## Decisions (newest first)
 
+- **Dec 12: The black box rebuild** (Matt and Nathan; follow-ups by Matt the same day). The study-plan side (planner,
+  Tasks, Play, sections, the slide viewer, the old exam features) goes; a hidden box of topics, practice sets, FSRS per
+  topic (`ts-fsrs`, a new dependency, agreed) and on-device quiz assembly replaces it. Fresh start: no migration, the
+  sync server wiped (keyrings too), old backups refused. Exams return as a Give exam button on the learner model, the
+  student choosing the topics. The costly AI work follows the frontier. Usage counts are kept on the device.
+  Everything in `docs/DESIGN.md`.
 - **Nov 22: Exam style and question levels** (Nathan, #117, design): each class keeps an AI-written exam style guide from
   its slides, uploaded materials and the student's notes; questions get levels 1-3; well-known sections get easy questions,
   new ones exam-style ones; regular quizzes may include short answers (at most two sentences), AI-marked in one request.
@@ -174,6 +188,15 @@ the "Test and publish" run on `main` to finish, then press Update.
   the app. v2 adds end-to-end encrypted sync.
 
 ## Log (newest first)
+
+- **Dec 12 (#199):** Design PR for the black box rebuild. `docs/DESIGN.md` rewritten around Matt's spec (764 lines to
+  540): the box's two halves, the topic map with stable ids and merge/split lineage, practice sets written as the
+  frontier approaches, FSRS per topic, assembly, Give exam, Ask Claude, the developer panel, what's kept and removed,
+  13 tasks; the measured model costs (#151, #155) and file types carried over. `docs/SECURITY.md`: the new AI data
+  paths (reading pages, mapping topics, practice sets and refills, marking, Ask Claude, usage counts), whole uploads'
+  pages now sent for mapping (a changed promise in the threat table), and old backups refused by the new format.
+  `CLAUDE.md`: the product paragraph, the schedule rules for topics, the AI rules; Layout stays accurate to the code
+  until each task changes it. #189 and #190 closed as superseded.
 
 - **Nov 28 (#197):** Sync server hardening. `POST /api/unlock-key` now needs a Google sign-in in the last 5 minutes
   and records the hand-out, like `GET` (SECURITY.md "Google unlock"); Settings shows "Sign in with Google again" when
