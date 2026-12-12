@@ -17,7 +17,7 @@ cryptography.**
 - **Sync** (#105, #108, opt-in in Settings): classes, lectures, quizzes, notes, settings and slide PDFs travel
   between a person's devices sealed with their data key; the server holds them but can't open them (unless that
   person turned on Google unlock). A deck's PDF comes down only when a device opens it.
-- **AI work in the background** (#161, designed, not built): the covered pages a device sends wait sealed with a key
+- **AI work in the background** (#161, built #166-#175): the pages a device sends wait sealed with a key
   only the AI helper has, and each result is sealed to the account's own results key, which only an unlocked
   device can open. Pages are matched by fingerprints keyed per account, so the server can't tell which textbook
   pages anyone studies.
@@ -27,7 +27,7 @@ cryptography.**
 | Threat | Protected? | How |
 | --- | --- | --- |
 | Our server, or anyone who takes it over, reading your classes and slides | **Yes**, at rest | The server stores none of them. The one exception is AI requests (below): a section's slide text passes through the AI helper on its way to Anthropic, and nothing is kept. With sync (v2, "Accounts and sync") it stores only ciphertext it has no key for. AI work done in the background (#161) waits sealed with a key only the helper has, and its results are sealed to the student's own key ("AI work in the background"). |
-| Our server, or anyone who takes it over, reading pages while AI works on them | **No** | To read a page's pictures or write its questions, the helper (and Anthropic) must see it. It's kept no longer than the work takes (7 days at most for background work), and only the pages a student says were covered are sent, never a whole file. |
+| Our server, or anyone who takes it over, reading pages while AI works on them | **No** | To read a page's pictures or write its questions, the helper (and Anthropic) must see it. It's kept no longer than the work takes (7 days at most for background work). Since the black box rebuild (#199) a whole upload's pages are sent to map its topics (text, and one cheap read of each picture page), but only as pages, never the stored file, and only after the student uploads it. |
 | Google, or someone who takes over the Google account, opening the data | **Yes**, unless that person turned on Google unlock | Signing in only says which account it is ("Accounts and sync"). With Google unlock on, a Google sign-in plus our server's key opens it ("Google unlock"). |
 | Someone who steals a session cookie | Partly | A session can't unlock anything by itself. With Google unlock on, it can fetch the key only within 5 minutes of a Google sign-in, and each fetch is recorded and shown in Settings. Sessions end after 30 days unused. |
 | The sync server withholding or rolling back changes (v2) | **No** (it can't read, forge or alter them) | Every device keeps its own full copy, so sync stops; nothing is lost from a device. |
@@ -152,17 +152,24 @@ The picture can show whatever was on screen (slides, notes): that's the point, a
 
 AI is the one time data leaves the device. Everything else in this document is about data at rest.
 
-- **What is sent:** only an AI job's inputs (`src/ai/backend.ts`): to make a section's questions,
-  the text of its slides (never the PDF), the questions already in its bank and the class's exam style
-  guide (#121); later, a selection or a question from the viewer, or short answers to grade (one, or a
-  quiz's in one request). To make a class's exam style guide (#121): the class's name, the student's
-  notes about the exam, the text of its materials (outlines, past exams; never the files) and a sample
-  of its lectures' slide text, cut to fit (`src/ai/style.ts`), with the guide as it stands. Nothing is
-  sent unless the user asks for that job ("Make questions").
-  **Designed (#151, #161):** reading a page's pictures sends that page drawn as an image (about 1,200 px) with its
-  text; with an account, the covered pages are sent when the student says what a lecture covered, and the work
-  happens in the background ("AI work in the background"). Explain and Ask may send a box as a picture of its area, and read a slide
-  with pictures now (#175), with the same helper rules.
+- **What is sent** (the black box rebuild, #199; DESIGN "AI"): only an AI job's inputs (`src/ai/backend.ts`), and
+  only after something the student did. Never the stored PDF file itself.
+  - **Reading a page** (after an upload; again near the frontier for a hard page): the page drawn as an image (about
+    1,200 px) with its text.
+  - **Mapping topics** (after an upload): the new file's page text and readings, or the whole class's in full re-map
+    mode, plus the class's existing topic map.
+  - **Practice sets and refills** (as the frontier approaches a topic; refills after a quiz ends): the topic's summary,
+    the text and readings of its source pages, the pictures of its hard pages for Sonnet to re-read, and its existing
+    questions, so new ones don't repeat them.
+  - **Marking short answers** (at the end of a quiz or exam): the questions, the points a full answer makes, the
+    student's answers and the source text, in one request.
+  - **Ask Claude about this question** (when the student opens the chat): the question, its options, the correct
+    answer, the student's answer, the text and readings of its source pages, and the chat so far.
+  - **Usage counts** come back the other way: the helper returns each job's token counts, and the device stores them
+    (sealed, like every record) for the developer panel. The helper's own log holds counts and times only, never
+    content, class names or ids.
+  Background jobs (reading, topic maps, practice sets) go through the helper's queue and come back sealed to the
+  account's results key ("AI work in the background").
 - **Where to:** `/ai/` on our own site only (`connect-src 'self'`), over HTTPS. Cloudflare (its edge
   and Access) and the tunnel carry it to the helper on Nathan's server (`helper/`), which sends it
   to Anthropic through Claude Code, on the asking person's own subscription.
@@ -172,8 +179,8 @@ AI is the one time data leaves the device. Everything else in this document is a
   a fresh home folder, deleted after, with Claude Code's session history off. Anthropic handles it under
   that person's Claude terms. What comes back (the questions) is stored on the device, sealed like
   every other record.
-- **No AI when quizzing:** a multiple-choice quiz is graded on the device from the stored answer, so
-  quizzes work offline and send nothing.
+- **No AI when quizzing:** a quiz is assembled on the device from questions already stored, and its multiple choice is
+  marked there, so quizzes work offline and send nothing until the end, when short answers (if any) go to be marked.
 
 ## How the store applies it (#16, `src/db/store.ts`)
 
@@ -224,6 +231,10 @@ It can sit in OneDrive, iCloud Drive or Google Drive.
      schema steps, then replaces every record store, the keyring and the key check **in one
      IndexedDB transaction**: all or nothing. Afterwards the device unlocks with the backup's ways
      of unlocking.
+- **The black box rebuild (#199) starts a new format version.** Its store has different records (topics, practice
+  questions, files) and nothing from before is migrated, so restore refuses a backup of the old version with a plain
+  message ("This backup is from an earlier version of Honed and can't be restored") before asking to unlock it. The
+  new version is set with the new stores (task 2), and this section's example is updated then.
 - A backup from an **older schema step** restores the stores that still exist. A future schema
   step that changes record shapes must also handle older backups (or refuse them clearly).
 - **Automatic folder backups** (Chrome and Edge on a computer) keep their folder handle and the
@@ -443,8 +454,9 @@ different key refused with 422, the public key checked to be a real P-256 point)
 queue (build step 4).
 
 The batch flow ("Reading pictures and choosing models" in `docs/DESIGN.md`, #151) does AI work while no device is
-open: reading a section's pictures and writing its questions. A device sends the covered pages when the student
-says what was covered, and the results come back later. This section is how that keeps today's promise: **the
+open: reading pictures, mapping topics and writing practice sets. Since the black box rebuild (#199) a device sends a
+new upload's pages after the student adds it, and a topic's pages as the student's frontier approaches it (DESIGN,
+"What drives the background work"); the results come back later. This section is how that keeps today's promise: **the
 server never keeps anything it can read**. It applies only to signed-in accounts; without an account the app keeps
 asking for AI work while it's open, as today.
 
@@ -478,7 +490,7 @@ building blocks only (the ECIES pattern; WebCrypto has no HPKE yet):
   **deletes** its copy. Results not fetched within 30 days are deleted anyway (the work is redone if it's still
   needed).
 
-**A job's note** (#168): which deck, section and pages a job is, with the pages' plain fingerprints, is sealed with the
+**A job's note** (#168): which file, topic and pages a job is (deck and section before the rebuild), with the pages' plain fingerprints, is sealed with the
 **data key** (additional data `honed:v1:work-note:<job id>`) and sent with the job; the helper puts it back, untouched,
 inside the sealed result. So any of the student's devices can file a result, and the helper never sees deck ids next
 to plain fingerprints. **The account id** results are bound to is the first 32 hex digits of SHA-256 of the account's
@@ -496,7 +508,7 @@ runs, so they can't be sealed to the student. They're sealed with a **queue key*
 has, kept where the server's snapshots and backups don't reach (a dataset left out of the snapshot and replication
 tasks, set up by Nathan), so snapshots and backups hold only ciphertext. If that can't be arranged, the key lives
 only in the helper's memory: a restart then drops the waiting work, which is done again when it's next needed (the
-"needed by" deadline, or the student opening a study session).
+"needed by" deadline, which the frontier sets since the rebuild).
 They're **deleted** as soon as their work is done (or given up after retries), and the queue keeps nothing longer
 than 7 days. This protects against a copied disk or backup, **not** against someone who takes the server over while
 pages wait: like every AI request today, the server sees the pages while it works on them.

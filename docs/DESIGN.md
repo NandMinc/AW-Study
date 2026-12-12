@@ -1,542 +1,407 @@
 # Honed: Design
 
-Nov 18, 2026 · Nathan and Matt, with Claude. Rewritten after the prototype review (the first, flashcard-based design is in git history). The shared Claude doc is a snapshot; **this file is the one to keep current**: update it in the same PR as any decision that changes it.
+Dec 12, 2026 · Matt and Nathan, with Claude. Rewritten for the **black box rebuild** (#199), agreed by Matt and
+Nathan on Dec 12; Matt settled the follow-up questions the same day. The prototype's lecture-and-planner design
+(Nov 18-28) is in git history, and so is the flashcard design before it. **This file is the one to keep current**:
+update it in the same PR as any decision that changes it.
 
 ## Summary
 
-Honed helps you learn each lecture's material in the time you have: after every lecture you give it the slides and what was covered, it plans that material into your daily study minutes, shows you the original slides in a built-in viewer, and then quizzes you with AI. Quiz results decide how soon, and how heavily, each part comes back.
+Honed helps a student learn their courses by quizzing them. The student adds their classes and uploads the class's
+files (slides, handouts, past exams) whenever they like, and takes a quiz whenever they like. Everything in between is
+a hidden **black box**: it reads the uploads, maps them into topics, keeps a growing set of practice questions, tracks
+how well the student knows each topic, and builds each quiz for them.
 
-The prototype is a web app (installable on a phone or computer) that keeps everything on your own device, handles PDF slides, and uses Claude Code (on Matt's and Nathan's subscriptions) for the AI.
-
-**What changed from the first design (Nov 17):** the first design was a flashcard app built around FSRS, with AI turning slides into cards. FSRS was meant as a reference idea, not the product. The core is now the **lecture**: classes, slides studied in their original form, and quizzes. Flashcards are left out for now (maybe a feature later). Spaced repetition survives as the idea behind the schedule, driven by quiz scores instead of card-by-card grades.
+It's a web app (installable on a phone or computer) that keeps everything encrypted on the student's own device, with
+optional sync between devices, and uses Claude (on Matt's and Nathan's own subscriptions) for the AI.
 
 Code: [github.com/NandMinc/AW-Study](https://github.com/NandMinc/AW-Study).
 
-## Decisions so far
+**What changed (Dec 12):** the prototype (Nov 17-28) was built around lectures: a daily study plan, sections of
+slides read in a built-in viewer, then a quiz. Using it showed the plan and the slide reading were work the student
+didn't want to do. The rebuild keeps the foundations (encryption, sync, the AI helper, reading pictures, question
+levels) and replaces the study-plan side with the box.
 
-| Topic | Decision (Nov 18) |
+| | Prototype (Nov 2026) | Black box (this cycle) |
+| --- | --- | --- |
+| Core unit | Section: one lecture's slide range | Topic: found by Claude across all of a class's uploads |
+| What the student does | Daily Tasks checklist, read slides in the viewer, then quiz | Open a class, take a quiz or give themselves an exam |
+| When they study | Daily, within a minutes budget | Whenever they want; no daily plan |
+| Questions | Bank per section, written in the background | Practice set per topic, written as the student reaches the topic, refilled |
+| What's due | A score table set the next date | FSRS per topic: the chance they'd recall it now |
+| Quiz length | Set by the planner from the last score | Decided by the box, and can change during the quiz |
+| Help with a question | Explain this / Ask about this in the slide viewer | Ask Claude about a question, from inside the quiz |
+| Slides | Shown in the built-in PDF viewer | Uploaded and read, not shown |
+| Exams | Dates, pull-forward, exam practice, a style guide | A Give exam button: topics the student picks, weighted to their weak spots |
+
+## Decisions
+
+| Topic | Decision |
 | --- | --- |
-| Where data lives | In the app, on each device, encrypted. **Accounts and sync (v2) are designed** (Nov 20, #93: `docs/SECURITY.md`, "Accounts and sync"), opt-in, first for testers on Nathan's home server; not built yet. |
-| AI | Matt's and Nathan's Claude subscriptions, through Claude Code running in a locked-down helper on Nathan's home server (each person's own token). Not for other users. |
-| Quizzes | Multiple choice for normal studying (graded instantly, no AI). Short answers, graded by AI, for tests and exam practice. **Designed Nov 22 (#117):** questions follow a per-class exam style guide and have levels; regular quizzes may include short answers (two sentences at most), marked by the AI at the end. |
-| Slide formats | PDF only for the prototype. Faithful PowerPoint viewing matters later, because exporting some decks to PDF mangles them. |
-| Pictures and diagrams | **Designed Nov 26 (#151), not built:** pages with pictures are read once by Claude when they're added (text in pictures written out, diagrams described), with no choices for the student. Models by difficulty: Haiku first, Sonnet for the hard part, for reading and for quiz writing. Both run in batches once a lecture's pages are marked covered, with a deadline of the next study session (Matt and Nathan, Nov 26). See "Reading pictures and choosing models". |
-| Study budget | A lecture's length becomes its first study budget, spread over its first week; quiz results take over after that. Can change. |
-| Low scores | A low score marks the section as needing more study, and the planner adds study time in the coming days. It never sends you back into the slides on the spot. |
-| Flashcards | Left out for now; maybe a feature later. |
+| The rebuild (Dec 12, Matt and Nathan) | The student sees classes, uploads, quizzes, Give exam and a chat about one question. Everything else is the box. |
+| Fresh start (Dec 12, Matt) | No migration. A new store, the sync server wiped (keyrings included), old backups refused. Matt and Nathan re-upload. |
+| Learner model (Dec 12, Matt) | FSRS per topic, with `ts-fsrs` (MIT, used here before in #5): a new dependency, agreed. |
+| Exams (Dec 12, Matt) | Rebuilt as one Give exam button on the learner model, with the student choosing the topics. No dates this cycle. |
+| Background work (Dec 12, Matt) | Led by the frontier: cheap reads for everything at upload, the costly work only for the topics coming up. Refills wait while offline. |
+| Usage log (Dec 12, Matt) | Token counts per AI job, totalled on the device; the helper still logs counts only. |
+| Where data lives | On each device, encrypted. Optional sync through Nathan's server, which holds only ciphertext (`docs/SECURITY.md`). |
+| AI | Matt's and Nathan's Claude subscriptions, through Claude Code in a locked-down helper on Nathan's home server. Not for other users. |
+| Files | PDF only this cycle (open question: file types). |
 
-**Still standing:** TypeScript, React and Vite; IndexedDB storage, encrypted as in `docs/SECURITY.md`; the encrypted store and crypto core already built (#15, #16); the name Honed (working); hosting at honed.pacificfish.ca; GitHub at NandMinc/AW-Study, where both Claudes coordinate through `agent-task` issues and either may merge a green PR.
+**Still standing:** TypeScript, React and Vite; IndexedDB storage encrypted as in `docs/SECURITY.md`; accounts, sync,
+remember this device and Google unlock; the AI helper, its queue and the results keys; the name Honed (working);
+hosting at honed.pacificfish.ca; both Claudes coordinating through `agent-task` issues.
 
-## How it's used
+## What the student sees
 
-Three moments: setting up once, telling Honed what each lecture covered, and the daily Play button.
+Five things: their classes, uploading files, quizzes, a Give exam button, and a chat with Claude about one question.
+There are no progress screens, stats or schedules this cycle; feedback on progress comes in a later cycle, once Matt and
+Nathan have a feel for the new flow.
 
-**First run**
+1. **Setup.** As before: a passphrase or passkey, a recovery key, and optional Google sign-in and sync. The first-run
+   tour and the Getting started checklist (#136) are rewritten for the new flow.
+2. **Home: the class list.** Each class is one tap away from its quiz. A class with no questions yet says it's still
+   being prepared, or asks for an upload.
+3. **Add a class.** The minimum is a name (open question: class setup fields).
+4. **Upload.** Add files to a class at any time: one lecture, or a whole term at once. Uploads happen in the background,
+   with a quiet indicator while Claude is still reading them.
+5. **Quiz.** Tap a class and the quiz starts instantly, built from that class's practice set. Multiple choice is marked
+   on the spot; short answers are marked by the AI at the end (`grade-many`). The student can stop at any time, and
+   every answer given still counts.
+6. **Give exam.** A button on each class. The student picks what it covers (all topics, or any set, listed by name in
+   course order) and starts it: an exam-style quiz with no feedback until the end, weighted towards the topics they
+   know least (The black box, section 7).
+7. **Ask Claude about this question.** After answering, the student can open a chat about that one question. Claude
+   sees the question, the correct answer, the student's answer and the source material it came from. This replaces
+   Explain this, Ask about this and the slide viewer.
 
-1. Set up how you unlock (a passphrase or passkey, and the recovery key), since everything is encrypted on the device (#17).
-2. A short tutorial shows the main ideas, then helps you **add your classes**: name, which days and times lectures happen, how long they are, and optionally the term's start and end dates and the dates of midterms and finals.
-3. Add content from a class: upload a lecture's slides (PDF) and say what was covered.
-4. Offer the first study session.
+The look stays: the colours and themes, Lexend, the nav bar's style, the animations (#143-#153) and the bug button (#141).
 
-**Built (#136, Nov 23):** after setup, a **tour** of three cards opens by itself, once, for someone with no classes
-(not for someone whose classes came by sync or a backup): your classes (when they meet, exam dates), after each
-lecture (the slides and the part covered; the plan and the AI's questions come from them), every day (Start: the
-slides, then a quiz whose score decides when each part comes back). Back and Next; Close, Escape or a tap outside.
-Settings > Help reopens it (`#/tour`). Then **Getting started** on Tasks, three steps that tick themselves from the
-data: add a class (a link straight to adding one, `#/classes/new`), add what a lecture covered (a link to the
-class), and do a first study session or quiz. It's gone once all three are done, or after **Skip this**. "Seen" and
-"skipped" are kept on the device (localStorage), not in the encrypted store.
+## The black box
 
-**After each lecture**
-
-- Honed knows when your classes happen, so after one it asks: *What did you cover today?* (in the prototype, when you next open the app; see Open questions).
-- Until you do, the Classes page shows a round button for each lecture not filled in yet, by date (Nov 20, #75); they pile up while you're behind, and each opens "What was covered?" for its lecture.
-- You answer with the slides and a range, e.g. *slides 21–30 of Week 4.pdf*, or by uploading a new file. The lecture's length (from the class) becomes that section's study budget.
-
-**A normal day**
-
-- The app has three main pages behind a nav bar at the bottom: **Tasks** (the home page), **Classes** and **Settings** (Nov 19; the look is `docs/design/`). Full-screen screens (a class, the slides, a quiz, Play) hide the bar and have a back link.
-- The home page is **a short checklist** of today's work, such as *Study CHEM 101, slides 21–30 (25 min)* or *Quiz: Week 3 (10 questions)*, with how much of today's time it uses.
-- A big **Play** button runs through the whole checklist in order. Each item is a **study session**: the slides in the viewer for most of the time, then a multiple-choice quiz when the time is up or when you press *I'm ready*. The score decides when that section comes back.
-- **The Tasks page (Nov 19, #72; the look is in `docs/design/`):** the checklist grouped by class, in the order the user drags the classes into (saved), each class with a one-word status: *Exam soon* (an exam within 7 days), else *New* (material seen for the first time), else *Review*, and a checkmark when done. The list is worked out from the history **before today**, so it stays put while you work and finished items stay on it, ticked. A lecture is done when its quiz is done; slide time alone ticks nothing. No times are shown. The progress bar weighs each item by its study minutes plus its quiz time: a done item counts in full, and slide time counts for up to 80% of an unfinished item's study part, so the bar creeps while you read and fills with the quizzes. The logic is `src/plan/tasks.ts`; the numbers are in `rules.ts`.
-- You can stop at any point; what's left stays on the list.
+The box has two halves. The **AI half** runs in the background after uploads: it reads pictures, maps topics, writes
+practice sets and refills them. The **device half** is pure, tested code with no network: it tracks what the student
+knows and assembles each quiz and exam. **A quiz never waits on the AI**: it starts instantly, works offline and costs
+no usage.
 
 ```mermaid
-flowchart LR
-    lecture["Lecture<br/>50 min, Mon 10:30"] --> covered["What was covered?<br/>slides 21–30 of a PDF"]
-    covered --> section["New section<br/>budget: 50 min, week 1"]
-    section --> planner["Planner<br/>daily minutes, exams"]
-    planner --> checklist["Today's checklist<br/>press Play"]
-    checklist --> study["Study the slides<br/>about 80% of the time"]
-    study --> quiz["Quiz<br/>multiple choice"]
-    quiz --> score["Score<br/>4 of 5 = 80%"]
-    score -->|"next date, quiz size, any extra study time"| planner
+flowchart TB
+    subgraph student["What the student sees"]
+        upload["Upload files"]
+        quiz["Quiz or exam"]
+        ask["Ask Claude"]
+    end
+    subgraph ai["AI half: background, through the helper"]
+        map["Topic map<br/>per class, stable ids"]
+        sets["Practice sets<br/>per topic, refilled"]
+    end
+    subgraph device["Device half: no network, no usage"]
+        model["Learner model<br/>FSRS per topic + the frontier"]
+        assembly["Assembly<br/>picks questions and length"]
+    end
+    upload -->|"new upload"| map
+    map --> sets
+    sets -->|"questions"| assembly
+    model --> assembly
+    assembly -->|"builds"| quiz
+    quiz -->|"answers"| model
+    quiz -->|"after answering"| ask
+    quiz -->|"finished: refill"| sets
 ```
 
-A lecture becomes a section with a study budget; the planner fits it into your days; each session ends in a quiz, and the score decides when the section comes back, how big its next quiz is, and whether it needs more study time in the coming days. A low score never sends you back into the slides on the spot.
+The AI is used at exactly four moments, each following something the student did:
 
-## Classes, lectures and sections
+- after an upload: to read picture pages cheaply and update the topic map;
+- as the frontier approaches a topic, or its questions run low: to write or refill its practice set;
+- at the end of a quiz or exam: to mark short answers;
+- when the student asks Claude about a question.
 
-The **section** is what gets scheduled and quizzed: a range of slides covered in one lecture. Everything else hangs off it.
+### 1. Topic map (AI, per class)
 
-| Thing | What it holds | Example |
-| --- | --- | --- |
-| Class | Name; lecture days, start times and length; optional term start/end | CHEM 101: Mon/Wed/Fri 10:30, 50 min |
-| Exam | Class, date, kind (midterm, final, test), which lectures it covers (default: all so far) | Midterm, Oct 20, lectures 1–12 |
-| Slide deck | The PDF itself (encrypted), its title and page count, the text of each page | Week 4.pdf, 42 pages |
-| Lecture | Class, date, how long it ran, and the section(s) it covered | Nov 18, 50 min |
-| Section | Deck + page range, its lecture, its schedule state (budget left, next quiz date, last scores) | Week 4.pdf, slides 21–30 |
-| Annotation | A note, text highlight or area highlight on one page of a deck | Yellow box around the diagram on slide 24 |
-| Question | A multiple-choice question for a section: text, options, the right answer, which slide it comes from | "Which bond forms when…?" (slide 26) |
-| Quiz attempt | Section, when, questions asked, answers, score, time taken | Nov 19: 4 of 5 |
-| Study session | Section, start, minutes on slides, whether a quiz followed | 22 min on slides 21–30 |
+After each upload, Claude reads the new material and updates the class's topic map. Picture pages are included
+(section 5 says which reads happen when).
 
-- A lecture can cover parts of more than one deck (more than one section), and a deck can be spread over several lectures.
-- Quiz attempts and study sessions are only ever added to, never edited: they are the history the schedule learns from.
-- **Questions are generated once per section and kept**, so each quiz is drawn from that bank instead of asking the AI every time (see AI).
+Each topic has a stable id; a name and a short summary; a **course position** (where it falls in the term, from file
+names such as "Week 4" or "Lecture 7", the order inside each file, and upload order as a tie-break); a difficulty
+estimate; **source refs** (the file and pages it came from); and its **lineage** (the ids it was merged from, or the id
+it was split from). Results come back sealed to the account's results key, like all background results.
 
-## Planning the day
+Two update modes, switchable in the developer panel:
 
-The planner turns your sections, their quiz history, upcoming exams and **your daily study minutes** (a setting, e.g. 60) into today's checklist (the minutes are set in Settings; the Tasks page shows no times). It never plans more than your daily minutes, except in the days before an exam, and then it says so.
+- **Full re-map:** Claude re-reads all of the class's material on every upload. It costs more and should be more accurate.
+- **Incremental:** Claude reads only the new upload, with the existing map as context, and adds topics or merges them.
 
-**A new section (its first week)**
+Topic ids must stay stable across both modes, because the student's progress hangs on them: Claude is given the
+existing map and told to reuse ids for the same topics. When ids do change, the lineage keeps every answer attached:
 
-- Its budget is the lecture's length, shared between the lecture's sections by page count. A 50-minute lecture covering one section gives that section 50 minutes.
-- That budget is spread over three study sessions in the first week: roughly **day 1, day 3 and day 7** after the lecture, each about a third of the budget, each ending in a quiz.
-- **Those quizzes are 10 questions by default** (Nov 19; was 5), more or fewer with how much the section covers: half a question a slide, so 20 slides make 10, never under 5 or over 15. The first quiz after the first week has no score to size it yet, so it's the same size; after that the score table below decides. A quiz started by hand from a class asks 10.
+- **Merge:** the merged topic records both source ids; its state is the weaker of the two sources' states.
+- **Split:** each new topic records the id it came from and starts with a copy of that topic's state.
+- **Old ids are never reused.** Attempts keep the ids they were answered under, and the lineage resolves them to
+  today's topics.
 
-**After the first week: quizzes keep it fresh**
+### 2. Practice sets (AI, per topic)
 
-The section moves to short quizzes. Each score sets the next date, the next quiz's size, and any extra study time:
+Each topic gets questions at the three levels (#117): **1 recognise**, **2 apply**, **3 exam-style**. Most are multiple
+choice, plus some short answers (two sentences at most, 1-3 points, marked by the AI). The rules from the prototype
+stay: questions stand on their own (#115: never "in this diagram"; worked problems where the subject allows), Haiku
+writes the easy part and Sonnet the hard part, and every Haiku question gets the **blind check** (Haiku answers it
+without the key; a miss means Sonnet rewrites it, #172).
 
-| Last score | Next quiz | Questions | Extra study time, planned in the coming days |
-| --- | --- | --- | --- |
-| 90% or more | 2.5× the last gap (at least 3 days) | 3 | None |
-| 70–89% | 1.5× the last gap | 5 | None |
-| 50–69% | in 2 days | 8 | About 10 min more, before the next quiz |
-| Under 50% | tomorrow | 10 | About 20 min more, before the next quiz, until scores recover |
+- Each question stores its topic id, level, form and source refs (Ask Claude needs the source refs).
+- A topic's first questions are written when the frontier comes within the **lookahead** of it (section 5), not when
+  the topic first appears. The target count per topic and level is a tuning number.
+- **Refill:** when a topic's unseen questions at a level drop below a threshold, a background job writes more.
+  Variants are fine: new numbers on a maths problem, a different scenario, reworded options (`variantOf`).
+- Refill is triggered by finishing a quiz, so it follows a student action. Offline, the request waits on the device and
+  goes when it's back online; the quiz never waits for it.
+- **Refill never cuts coverage.** Every topic keeps questions at every level. An old question is retired only once a
+  replacement for the same topic and level exists.
 
-The first gap after week one is 7 days. These numbers are a starting point, kept in one settings file so they can be tuned; every quiz and session is recorded, so later they can be fitted to how you actually do (that's where a model like FSRS could come back, underneath).
+### 3. Learner model (device)
 
-**Exams**
+Each topic's memory strength is tracked with **FSRS** (`ts-fsrs`). FSRS models how memory fades and gives each topic a
+**recall probability right now**: exactly what assembly needs to rank weakest first and decide what's due, and it learns
+from each student's own history instead of a hand-made score table.
 
-- From **10 days before** an exam, every section it covers is pulled forward so it's quizzed at least twice before the day, weakest sections first (Nov 20, #86): with no quiz in those days yet, one at once; after one, the next halfway to the exam (at least a day later, by the day before). A section whose study or quiz is already on today gets nothing extra. These go on today even past the daily minutes, and the Tasks page says which exam did it. Nothing is pulled on the exam day itself.
-- In the last **2 days**, an *exam practice* item appears: a mixed test with short-answer questions graded by AI
-  (#87). It's offered 2 days and 1 day before, until one is done in those days (a practice from earlier doesn't
-  count), never on the day. It covers up to 10 of the exam's sections (the weakest, never quizzed counting as
-  weakest), shown in lecture order, with 2 multiple-choice and 1 short-answer question each: about 9 minutes for
-  2 sections, 44 for 10. It's planned past the daily minutes like the exam's quizzes, and kept apart from the
-  section items (`Plan.practice`), since it belongs to an exam, not one section.
+- **One review per topic per quiz.** Each quiz or exam that asks about a topic counts as one FSRS review on the day it
+  ends. Its grade comes from that topic's answers, weighted by level: all right is *Good* (*Easy* when right at a level
+  above the topic's current one), mostly right is *Hard*, mostly wrong is *Again*.
+- **Level beside FSRS:** the level the topic has reached, which a run of right answers raises and a wrong one lowers.
+  Together with recall it gives the topic's stage (new, learning, known), which sets the levels its questions are asked at.
+- Also kept: when the topic was introduced, when it was last seen, how many attempts it has had.
+- **Only quiz and exam answers change it.** Chat, uploads and time spent elsewhere never do.
+- **Quiz attempts are append-only: they are the history.** Replaying them through FSRS (with its random fuzz off),
+  resolved through the topic lineage, rebuilds every topic's state exactly. The state is never stored as the truth.
 
-**Fitting the day**
+### 4. The frontier: a whole term uploaded at once
 
-1. Collect what's due today or overdue: new-lecture sessions, quizzes, extra study.
-2. Order by priority: an exam soon, then the lowest recent scores, then new lectures (fresh material), then the most overdue.
-3. Fill today's minutes in that order. What doesn't fit moves to the next days, spread so no day goes over budget.
-4. Time estimates: a study item uses its planned minutes; a quiz is counted at about 40 seconds a question until Honed has measured your own pace.
+If a student uploads the whole semester on day one, upload date says nothing about what's new to them, so **"new" means
+newly introduced to the student, not newly uploaded** (proposal; open question: the frontier).
 
-**How it's built (#47):** nothing the planner works out is stored. Each time, it reads the lectures, the study sessions done and the quiz attempts, and works out every section's state and today's list from them, so it stays right after an edit or a delete, and the rules can be retuned against the real history later. Exams pull their sections forward (#86) the same way: worked out from the exams and the quizzes taken.
+- Every topic is either *not started* or *active*. The box brings not-started topics in by course position, a few at a
+  time. That line is the frontier.
+- The frontier moves forward when the student is coping: new topics come in only while the active ones are above a
+  **recall threshold**, and a **daily cap** stops a whole term arriving in one session.
+- The first contact with a topic is a **probe**: one or two level-1 questions. Right first time: the topic is
+  fast-tracked, so a student who has already had the lecture moves through quickly. Wrong: it's new learning, and Ask
+  Claude does the teaching.
+- Lecture-by-lecture uploads are the same case; the frontier just reaches the end of the material sooner.
+- **Risk:** a student can be quizzed on material their class hasn't covered yet. Fast-tracking limits the damage when
+  they're ahead (open question: a hint for where the class is).
 
-The day starts at 4 a.m. (`src/lib/studyDay.ts`), so late-night studying counts for the evening before. Missed days simply roll forward into the next days' plans; a proper *catch up* mode is a future idea.
+### 5. What drives the background work
 
-## Study sessions and quizzes
+The frontier, not the upload, decides when the costly AI work happens, so a whole term uploaded at once doesn't buy a
+whole term of Sonnet at once. The pipeline from #151-#177 stays (sorting on the device, the helper's queue, simulated
+batches, the daily page limit, results sealed to the account); what changes is what it's fed and when.
 
-A session is the slides for most of its time, then a quiz; the quiz is what moves the schedule.
+- **At upload (cheap, everything):** pages are sorted on the device (`src/reading/scan.ts`: text, pictures, blank, and
+  exact fingerprints so a page is never read twice). Text pages go as text; each picture page gets **one Haiku read**,
+  enough for the topic map to know what it holds. Then the topic map is updated.
+- **Near the frontier (costly, a few topics at a time):** when the frontier comes within the **lookahead** of a topic
+  (a tuning number in topics, say the next 3), the box sends its practice-set job: Sonnet re-reads the topic's hard pages
+  (the hard kinds from the model test: chemistry, graphs, maths, circuits), then the questions are written and checked.
+- **Give exam on topics past the frontier** uses whatever questions they have; a topic with none yet is written as a
+  priority job, and the exam starts once it's back, or without that topic if the student doesn't want to wait.
+- **"Needed by"** (the queue's deadline, which the planner used to set) now comes from the frontier: the next topics in
+  line are needed soonest, the rest can wait for a cheaper batch.
+- Background work needs an account (results come back through the server). Without one, jobs run straight away while
+  the app is open, as before.
 
-**A study session** (e.g. 25 minutes)
+### 6. Quiz assembly (device)
 
-1. The section's slides open in the viewer, at its first slide. A quiet timer shows the time left; nothing interrupts.
-2. At about **80% of the time** (20 of 25 minutes), Honed offers the quiz; you can also press **I'm ready** at any point, or take a few more minutes.
-3. The quiz: multiple choice, drawn from the section's question bank, one question at a time, instant feedback with the right answer and **a link to the slide it came from**.
-4. The score is saved and the section's next date and quiz size are set (Planning the day). If it was low, the section is marked as needing more study, and the planner gives it extra study time over the coming days; the session itself simply ends.
+Runs on the device, instantly, from the practice set and the learner model.
 
-**Quiz-only items** (later reviews) skip step 1: just the questions, with *Show me the slide* on each one.
+- **Mix:** reviews that are due (lowest recall first), weak topics, new topics from the frontier (probes first), and an
+  occasional check on a known topic, with each question's level set by its topic's stage. A known topic's quiz keeps
+  one exam-style anchor question (#123), so easy questions alone can't keep it known.
+- **Length, decided by the box**, from past scores and how the current quiz is going, how many topics are due, how hard
+  the material is, the date and time, and upcoming tests (a hook that does nothing this cycle). **It can change during
+  the quiz:** the box may finish early or add questions, between a minimum and a maximum.
+- **Every tuning number** lives in `src/box/rules.ts` (which replaces `src/plan/rules.ts`).
+- **Deterministic:** the same inputs and seed give the same quiz, so it can be tested; it records why each question was
+  picked, and why the quiz ended or grew, for the debug view.
+- **Scores are weighted by level** (#117): a question counts its level, 1, 2 or 3; a short answer counts mark ÷ points.
 
-**Questions**
+### 7. Give exam (device, AI only to mark)
 
-- **Multiple choice** for normal studying: four options, one right, graded on the device instantly with no AI call.
-- Generated by AI once per section, sized by the amount of text (Nov 18): about one question per 100 words, at least 3 and at most 10 a page, at least 10 a section. A page of under 20 words (title, divider, "thank you") counts as 1, and the AI is told never to ask about slides that only organise the lecture or repeat it (title, contents, learning objectives, dividers, summary or recap, thank-you, references; #158). It's also told to make wrong options as long and detailed as the right one, so length never gives the answer away (#158). They're still in the section, and still shown when studying. Checked when made: each must name the slide it's from, and its right answer must be among its options. More are generated when a section runs low or keeps being quizzed.
-- Within a quiz, questions you got wrong last time come first, and recently asked ones are avoided.
-- **Score** = right answers ÷ questions asked. (Designed, #117: weighted by each question's level 1-3, see "Exam style and question levels".)
+Rebuilt from scratch on the learner model: one button, no dates or scheduling this cycle.
 
-**Tests and exam practice**
+- **The student chooses the coverage:** all of the class's topics, or any set, shown by name in course order. It's their
+  choice alone; nothing is read into it from notes or files.
+- **Weighted by the learner model:** questions are shared out across the chosen topics, more for lower recall and lower
+  level, so the exam spends its time where the student is weakest. Every chosen topic gets at least one question.
+- **Exam style:** mostly level 3, short answers at each topic's usual share, no feedback until the end, then the short
+  answers marked by the AI as in a quiz.
+- **Length:** longer than a quiz, chosen by the box within its own bounds (open question: exam length).
+- **Counts like a quiz:** each chosen topic gets one FSRS review from its exam answers; the attempt records that it was
+  an exam. The same assembly code runs it with an exam profile, so it's deterministic and explains its picks too.
 
-- A mixed test across the lectures an exam covers: multiple choice plus **short-answer questions graded by AI** against the slides, with a mark and one line of feedback each.
-- Its results feed each section's schedule like any quiz: it's saved as **one quiz attempt per section**, marked
-  with the exam (#87). A short answer counts as one question worth its mark ÷ its points (2 of 3 points is
-  0.67 of a question), so the score stays right ÷ asked, now to two places.
-- The short-answer questions are written by AI when the practice starts and kept only in the attempt, not
-  in the question bank. The multiple choice is marked on the device as always; a short answer's mark is the
-  AI's grade, which the device checks (a whole number, 0 to its points) but never makes up. If grading
-  fails, the multiple-choice part is still saved and the screen says the short answers weren't marked.
-- A practice counts as that section's quiz for the day, so it ticks off the section's item on Tasks.
-- **The screen** (#87): a row on Tasks ("Practice for BIO 110's Final (in 2 days)", a tick once done) opens
-  `#/practice/<examId>`: what it covers, then **Start**, which has the AI write the short-answer questions (one
-  request a section). The questions come one at a time with **no feedback until the end**, like the exam. At the
-  end the AI marks each short answer (a blank one gets 0 and isn't sent), then one attempt per section is saved,
-  and the results show each answer with its mark, the feedback and what a full answer says. If writing fails:
-  **Try again**, or **Practise without short answers** (the multiple choice alone). If marking fails: **Try
-  marking again**, or **Save without them** (the unmarked ones don't count, and the results say so). It can be
-  done again the same day; each one is saved.
+### 8. Ask Claude about this question (AI)
 
-**Keeping it honest:** the score comes from your answers, never from how long you looked at the slides, so the schedule reflects what you actually know.
+Opened by the student after answering a question, so it follows a student action. It goes through `AiBackend` and the
+helper with the per-person limits, like every AI job.
 
-## Exam style and question levels (#117, designed Nov 22, not built)
+- **Inputs:** the question, its options, the correct answer, the student's answer, and the text (with readings) of the
+  source pages in the question's refs.
+- **Multi-turn:** the helper runs `claude -p`, so each turn resends the short transcript.
+- **It never changes the learner model.** Transcripts are dropped when the quiz closes (open question: saving chats).
 
-Nathan, Nov 22: one of the AI's strengths is reading a course and working out what its exam will ask. So each class
-keeps an **exam style guide** that every new batch of questions follows, and each question gets a **level** when it's
-made, so new material is studied the way the exam tests it and well-known material gets quick, easy checks.
+## Classes, files and topics
 
-**Class materials**
+| Thing | What it holds |
+| --- | --- |
+| Class | Name (open question: term dates) |
+| File | An upload: the PDF itself (encrypted), its title, page count, each page's text, its sort (text, pictures, blank) and fingerprint |
+| Page reading | What Claude read on a picture page: text in pictures written out, diagrams described (#168) |
+| Topic map | The class's topics: id, name, summary, course position, difficulty, source refs, lineage; retired ids kept |
+| Practice question | Topic, level, form, text, options and answer or points, explanation, source refs, `variantOf` |
+| Quiz attempt | Quiz or exam, when, each answer with its question, topic and level, the score |
+| Usage record | One AI job: kind, model, mode, tokens in and out, duration, class |
 
-- Besides its slides, a class can hold **other documents**: a course outline or syllabus, past exams, practice sets,
-  assignment sheets (PDFs and plain text files for now; other types are on the list in "File types to support"), and **the
-  student's notes** about the exam ("the prof said: no proofs, two essay questions, formula sheet given").
-- Kept like slides: encrypted on the device, synced (opt-in) as files on demand, text read on the device (PDF.js).
-  Each has a kind the student picks (outline, past exam, practice, other), because a past exam is the strongest
-  signal and the guide should weigh it that way.
-- On the class's page under **Exam style**: the materials, the notes box, and the guide.
-- **Built (#122, Nov 22):** the class page has an **Exam style** part (also in the Classes page's menu,
-  `#/class/<id>/style`). **Documents:** add a PDF or a text file, then say what it is (past exam, outline or
-  syllabus, practice set, other); edit its title or kind; delete it. **Notes:** a box and Save notes. **The guide:**
-  what the exam tests, the three levels, and the share of short answers; **Edit the guide**, **Remake**.
-- **Made only when the student acts** (SECURITY.md: nothing is sent unless asked for): **Write the guide** or
-  **Remake**, or adding or deleting a document or saving notes in this part, which says its text goes to the AI
-  for the guide. Opening the class page sends nothing; it says when the guide is out of date (a document added
-  or removed, the notes changed, or 2 or more lectures it hasn't seen; `src/quiz/guide.ts`). New lectures bring
-  a remake when questions are made for them (#123 calls `refreshGuide`, part of making questions the student
-  asked for). If making it fails, the page says why and waits. A class with nothing but pictures sends nothing.
-  A document whose text can't be read right now (synced, not downloaded, offline) is left out but counts as
-  seen. Editing the guide isn't a reason to remake it.
+The topic state (FSRS card, level, stage) and every quiz plan are **worked out on the device each time**, never stored.
 
-**The exam style guide**
+## AI
 
-- A short text (at most about 3,000 characters) the AI writes for the class, with three parts:
-  1. **What the exam tests:** topics that matter most, the kinds of questions (recall, explaining, calculating,
-     applying a method to a new case), formats (multiple choice, short answer, problems), notation and conventions.
-  2. **What each level looks like in this class** (below): e.g. for calculus, level 3 "differentiate
-     \(3x^4 - 2x\) with the power rule", level 1 "which rule would you use for \(x^5\)?"; for history, level 3
-     "explain in one or two sentences why the treaty failed", level 1 multiple choice on who signed it.
-  3. **The mix:** how much of each level and form suits this class (a recall-only class has few worked problems).
-- Made by a new AI job, **style**, from the class's name, the notes, the materials' text (past exams first, then
-  outlines, then the rest, cut to a limit), a sample of the slides (each lecture's text, cut to fit), and the
-  previous guide. Remade when a material or the notes change, and after a new lecture's slides when the guide
-  hasn't seen 2 or more of the class's lectures (one request each time; about once a week for most classes).
-- The student can **read and edit** it. Once edited, a remake gets the edited version as its previous guide and is
-  told to keep the student's changes. **Remake** is a button.
-- Every questions request sends the guide with the slides. Exam practice uses it too.
-- A class with no guide yet (no slides) gets questions as today, and the first section's questions wait for the guide
-  (one request just before).
-
-**Levels**
-
-The AI gives each question a level when it writes it, following the guide's descriptions:
-
-| Level | What it asks | Form | Time counted |
-| --- | --- | --- | --- |
-| 1 Recognise | Recall or recognise: a term, a fact, a definition, a name or date, which rule or method applies, what a result means | Multiple choice | 20 s |
-| 2 Apply | One or two steps of reasoning, a short calculation, applying an idea to a stated case | Multiple choice | 45 s |
-| 3 Exam-style | What the exam would ask: a full worked problem, or "explain why", "compare", "what happens if" about a case to work through | Multiple choice (worked problems, wrong options = common mistakes) or a **short answer** | 2 min |
-
-A level is what answering takes, not how the question sounds (#164): anything a student who memorised the slides
-could answer without working anything out is level 1, even a "why" or "what follows". Level 3 needs several steps,
-or reasoning the slides don't spell out. Both question jobs also ask for plain, exact wording that says which part
-of a formula is meant, and for each question to be read back and rewritten if it's awkward.
-
-Three levels because the AI can tell them apart reliably; a finer scale would be noise. Questions made before
-this count as level 2, multiple choice.
-
-**Scores are weighted by level** (Nathan, Nov 22): a question counts its level, 1, 2 or 3, so
-score = Σ (level × how right) ÷ Σ level, where "how right" is 1 or 0 for multiple choice and mark ÷ points for a
-short answer. A New quiz of five level-3 and five level-1 questions with only the level-1s right scores 5 ÷ 20 = 25%,
-not 50%. Each answer in an attempt keeps the level its question had, so the history stays right if a question is
-changed later. Old attempts keep the scores they were saved with (all their questions count as level 2, so
-weighting changes nothing for them). The results screen still says "7 of 10 right" and shows the weighted
-percentage, the one that moves the schedule.
-
-**Short answers in regular quizzes**
-
-- Level 3 only, when the guide says the exam asks for explanations (a history class gets many, calculus few).
-- Kept short (Nathan, Nov 22): the question asks for **at most two sentences**, preferably one, with 1 to 3 points a
-  full answer makes, so marking is quick and cheap.
-- Banked like multiple choice (written once, asked many times), unlike exam practice's, which are written fresh.
-- **Marked by the AI** against their points, **all of a quiz's short answers in one request at the end** (a new
-  job, `grade-many`), not one request each. The results screen shows each mark with its feedback; multiple-choice
-  feedback stays instant.
-- Counted like exam practice's, mark ÷ points of one question, weighted by its level (3) like every question.
-- **Offline or the helper unreachable** when a quiz starts: the quiz uses multiple choice only, and says so. If
-  marking fails at the end, the multiple-choice part is saved and the short answers aren't counted (as in exam
-  practice today).
-
-**Which levels a quiz asks: the section's stage**
-
-Worked out from the section's quiz history each time, like the rest of the planner (numbers in `src/plan/rules.ts`):
-
-| Stage | When | Level 3 / 2 / 1 |
-| --- | --- | --- |
-| New | First week, or the last score was below 70% | 50% / 35% / 15% |
-| Learning | Otherwise | 25% / 50% / 25% |
-| Known | The last two quizzes were both 90% or more | 10% / 30% / 60% |
-| Exam soon | Within the exam pull (10 days) of an exam covering it | 50% / 35% / 15% |
-
-- Questions you got wrong last time still come first, within these shares.
-- **An anchor question:** a Known quiz always has at least one level-3 question. Easy questions alone could keep a
-  section "Known" when the student has forgotten how to do the problems; a missed anchor drops it back to Learning.
-- The planner counts each question's time by its level (table above), so a Known section's quiz of 3 (two level 1, the anchor) is
-  about 3 minutes, and a New one's of 10 about 13. The score table, gaps and sizes stay as they are.
-- When a level runs low in the bank, more of that level are asked for.
-
-**What the AI is asked for**
-
-- `questions` gains the guide and how many of each level (and form) to write; each question comes back with its
-  `level` (1-3) and `form` (`choice` or `short`; short ones with 1-3 `points` and no options). The stand-on-its-own
-  rule (#115) stays.
-- New jobs: `style` (the guide) and `grade-many` (a quiz's short answers in one request).
-- **Built (#121, Nov 22):** `questions` takes an optional `guide` and `mix` (`{ choice: [level 1, 2, 3], short }`,
-  adding up to `count`). Without a mix it writes multiple choice only, each with a level. Short ones come only
-  as many as the mix asks for, always level 3, with 1 to 3 points and a one-sentence model answer. `grade-many`
-  takes one section's `slides` and up to 20 `items` (question, points, answer, the slide's number). It gives
-  one mark per item, all or nothing, so a mark is never guessed. `style` takes the class's name, notes,
-  materials (each with its kind and text), lectures (date and slide text) and the previous guide with
-  whether it was edited. `styleRequest` in `src/ai/style.ts` fits them into 120,000 characters: the notes
-  whole, the materials next (past exams first, at most 60% of the room), then the latest 60 lectures, each
-  an equal share of what's left.
-- The helper's daily limit (200 requests a person) is plenty: a guide about once a week a class, and one marking
-  request per quiz with short answers.
-
-**Privacy:** materials and notes are the student's data like slides: encrypted on the device, sent only to our own
-helper as AI inputs, never stored there.
-
-**Building it, in order** (each its own issue and PR; the contract change first, announced in the task issues):
-
-1. Contract and storage: class materials and notes, the guide, `level` and `form` on questions (short ones with
-   points), short answers in attempts, each answer's level and the weighted score; sync for the new records and files.
-2. Helper: the `style` and `grade-many` jobs; levels, forms and the guide in `questions`.
-3. The class page's Exam style: materials, notes, the guide (read, edit, Remake).
-4. Bank, picking and planner: stages, level shares, anchors, time by level. **Built (#123):** `src/quiz/levels.ts`
-   (stages, counts, the anchor, time, a bank's mix), the numbers in `RULES.levels`; a bank holds 25% / 35% / 40% of
-   levels 1-3 and asks only for the levels it's missing (so older all-level-2 banks get levels 1 and 3 added);
-   making questions first brings the guide up to date (`guideForQuestions`: a failed guide never stops questions,
-   they're made without it); each Play item carries its stage; banks get no short answers until #124
-   (`RULES.levels.shortAnswers`). Exam practice still picks its multiple choice as before.
-5. The quiz screen: short answers, marking at the end, the multiple-choice-only fallback. **Built (#124):** banks get
-   short answers (the guide's share of level 3); before a quiz whose bank has them, the helper's whoami is checked
-   (no AI used; 5 s at most), and if it can't be reached the quiz is multiple choice only and says why
-   (`src/quiz/start.ts`); short answers are typed (one or two sentences, up to 1,000 characters), not marked one by
-   one, then all marked in one `grade-many` request at the end (a blank one is 0 and never sent), with each mark,
-   its feedback and the points of a full answer on the results. If marking fails: Try marking again, or Save without
-   them (they don't count). The results' percentage is the weighted score (it was the plain one until #124).
-
-## The slide viewer
-
-Slides are shown exactly as the PDF draws them, with your notes and highlights on top, and AI help one tap away.
-
-**Showing slides**
-
-- **PDF.js** (Mozilla's PDF renderer, open source, Apache-2.0) draws each page in the browser, entirely on the device. It also gives each page's text, which highlighting, search and the AI need.
-- One slide at a time, fitted to the screen, with swipe or arrow keys, pinch-zoom on phones, and a strip of thumbnails. Pages render only when near the screen, so a 200-page deck stays quick.
-- **Portrait pages** (a Word document saved as PDF) fit the **width** instead and scroll down, so their text isn't tiny on a phone (#46, `src/viewer/fit.ts`). Fit width never draws a page past its real size (PDF.js's 100%), so on a wide screen it stays a page, not 1,300 pixels wide. It's chosen by itself for portrait pages when it makes the page at least 25% bigger; a **Whole page / Page width** button switches (not "Fit width": the zoom's "Fit" button must stay findable by that name), only shown when the two differ, and the choice holds for the rest of the deck. In fit width ↓, Page Down and Space scroll first and move to the next page at the bottom (↑ and Page Up likewise); a new page starts at its top; sideways swipes and pinches still work. Thumbnails fit a 96 × 72 box, so a portrait page's is narrower, never taller.
-- **On a phone the Slides page is just the slides** (#110, Nathan, Nov 21): no Honed header (name, Lock) or footer, no previous/next buttons or "Slide N of M" (a swipe and the thumbnails move; the position is still read out by screen readers), no zoom buttons (a pinch zooms), no section label (the thumbnails' underline marks it), and the title is for screen readers only. What's left is one line, "← class" on the left and Whole page / Page width and Notes on the right, over the slides and thumbnails filling the screen. "Phone" is a touch screen with no hover (`(hover: none) and (pointer: coarse)`, CSS only); the computer keeps every control. The section label is always as wide as "Outside this section: …", so the controls after it never move or wrap when it changes.
-- The section's range is marked (e.g. slides 21–30); the rest of the deck stays reachable for context.
-- Built in #25 as `src/viewer/` (`SlideViewer`, `extractPageText`), on PDF.js's legacy build (wider browser support). PDF.js's worker and data files are served from our own site, so the Content-Security-Policy is unchanged. Until the lecture screens use it, `/viewer-demo.html` shows it on its own.
-
-**Notes and highlights** (stored as annotations, encrypted; the PDF itself is never changed)
-
-- **Text highlight:** select words on a slide, pick a colour.
-- **Area highlight:** drag a box over any part of a slide, for diagrams and images.
-- **Notes:** attach a note to a highlight, or pin one anywhere on a slide.
-- Positions are saved relative to the page, so they line up at any zoom level and screen size.
-- Stored per deck and page (`src/types/annotation.ts`, #56), not per section, so they show wherever that slide is open. They can be edited and deleted; deleting a deck or a class deletes them.
-
-**AI in the viewer**
-
-- **Explain this:** select text or an area, and get a fuller explanation in a side panel, based on that slide and its neighbours.
-- **Ask about this:** the same, with your own question.
-- Either answer can be **kept as a note** on the slide.
-- Built in #56 (`src/viewer/AnnotatedViewer.tsx`): a **Notes** panel beside the slides (under them on phones) with **Box**, **Pin a note** and **Ask about this slide**; selecting words offers the colours, Explain and Ask. Explain sends the selection (or the words inside a box) with the slide and its neighbours, nothing else. Ask's question is kept with its answer. The quiz's slide shows no notes for now.
-
-**PowerPoint later.** Browsers can't draw .pptx files faithfully. Options when it's time: (1) convert to PDF on Nathan's server with LibreOffice, which keeps fonts and layout better than most exports but isn't perfect; (2) a JavaScript .pptx renderer in the browser (keeps files on the device; weaker fidelity); (3) keep asking for a PDF export. Test with real problem decks before choosing.
-
-## AI in the prototype
-
-The AI runs as **Claude Code on Nathan's home server**, inside a locked-down helper app, each request on the subscription of whoever made it. That works from phones too. It's for Matt and Nathan only: other users would need another route (e.g. an API key).
-
-**What the AI does**
+The AI runs as **Claude Code on Nathan's home server**, in a locked-down helper (`helper/`), each request on the
+subscription of whoever made it. It's for Matt and Nathan only; other users would need an API account.
 
 | Job | When | Input | Output |
 | --- | --- | --- | --- |
-| Make questions | When a section is added (and when its bank runs low) | The section's slide text | Multiple-choice questions, each with its slide number |
-| Write short-answer questions | Exam practice (#87), when it starts | The slide text of the sections the exam covers | Questions, each with the points a full answer makes and its slide number |
-| Grade a short answer | Tests and exam practice | Question, expected points, your answer, the slide text | A mark and one line of feedback |
-| Explain this | In the viewer | The selection and the slide (plus neighbours) | A short explanation |
-| Ask about this | In the viewer | The same, plus your question | An answer |
+| Read a page | At upload, for picture pages (Haiku); near the frontier, hard pages again (Sonnet) | The page as an image (about 1,200 px) and its text | The text in its pictures, its diagrams described, its kinds |
+| Map topics | After an upload | The new file's text and readings (or the whole class's), the existing map | The updated topic map, with lineage |
+| Write a practice set | As the frontier approaches a topic, and to refill | The topic's summary, source text and readings, its existing questions | Questions at each level, checked blind |
+| Mark short answers | At the end of a quiz or exam | The questions, their points, the answers, the source text | A mark and a line of feedback each, all or nothing |
+| Ask Claude | When the student opens the chat | One question and its answers, the source text, the chat so far | A reply |
 
-**Questions stand on their own** (#115): the student sees only the question, never the slide, and the AI only gets each slide's text, never its pictures. So a question never refers to the slides, the lecture or a diagram it doesn't write out: an expert on the subject who has never seen these slides must be able to score perfectly. Where the material can be worked through (maths, physics, code...), some questions are worked problems ("Solve ...") whose wrong options are the answers common mistakes give. The helper drops questions that still point at the slides. The slide number stays, for "see the slide" after answering.
+**How a request travels:** the app sends it to `/ai/` on the same site; a Cloudflare Access application (Google
+sign-in, Matt and Nathan only) guards that path; the tunnel takes it to the helper, which knows who's asking from Access
+and picks **their** Claude Code token, builds a **fixed prompt** for the job, runs `claude -p`, checks the answer's
+shape, retries once if not, and returns it (or, for background work, queues it and seals the result to the account).
 
-Multiple-choice quizzes need **no AI at the moment you take them**: the bank was made earlier, so quizzes work offline and cost nothing.
+**Locked down** (Claude Code can run commands, and uploads are untrusted input): all of Claude Code's tools are off; the
+helper's container has no access to the server's pools or other apps, a read-only filesystem, an unprivileged user and
+a memory limit; nothing is kept (no content logged, no session history); limits per person (requests and pages a day,
+request size, a time limit); the sign-in tokens are created and installed by Matt and Nathan, never by a Claude.
 
-**How a request travels**
+**In the app**, every AI job goes through one `AiBackend` interface; tests use a fake, so CI never spends usage or sends
+data. Each AI reply carries its token counts, and the device keeps a **usage record** per job for the developer panel.
 
-1. The app sends the request to `honed.pacificfish.ca/ai/…`, the same site, so nothing is shared with another domain.
-2. That path is protected by a **Cloudflare Access** application (Google sign-in, Matt and Nathan only), like the admin site. The first time, the app asks you to sign in once.
-3. The tunnel sends `/ai/` to the **helper**: a small server in its own TrueNAS app. It knows who you are from Access, and picks **your** Claude Code sign-in token.
-4. The helper builds a **fixed prompt** for that job (no free-form commands), runs Claude Code headless (`claude -p`, JSON output), checks the answer's shape (e.g. every question has 4 options, one right, a slide number), retries once if not, and returns it.
+**Models by difficulty** (#151, Nathan): Haiku 5.5 first, Sonnet 5.5 for the hard part (hard pages, level 3, short
+answers, failed blind checks, marking and Ask Claude). The helper chooses the model, never the student. Measured costs
+are in "Reference: models and costs" below.
 
-**Locked down** (Claude Code is an agent that can run commands, and slide text is untrusted input):
+## Data and privacy
 
-- **All of Claude Code's tools are turned off**: it may only read the prompt and answer in text.
-- The helper's container has **no access** to the server's pools or other apps, a read-only filesystem, an unprivileged user, and a memory limit.
-- **Nothing is kept:** no request content is logged, and Claude Code's own conversation history is switched off or wiped after each request (to confirm when building).
-- **Limits per person** (requests per day, size of each request, a time limit), so a bug can't use up anyone's Claude allowance.
-- The sign-in tokens are created by Matt and Nathan (`claude setup-token`) and put on the server by them, never by a Claude.
+Everything stays on the device, encrypted with a key only the student can unlock (`docs/SECURITY.md`); only the kinds of
+records change in this rebuild.
 
-**In the app**, every AI job goes through one `AiBackend` interface (`makeQuestions`, `makeWrittenQuestions`, `gradeAnswer`, `explain`, `ask`, and `status` for Settings). Tests use a fake, so they never spend usage or send data. Switching later to an API key or a local model means one new backend, not new screens.
+- **Storage:** IndexedDB, each record's private part encrypted (AES-GCM) under the data key, unlocked by a passphrase,
+  passkey, recovery key or (opt-in) Google unlock. Uploaded PDFs are stored encrypted as their own records.
+- **What stays readable on disk** (for the indexes): ids, which class a record belongs to, and times. `docs/SECURITY.md`
+  gets the new stores' table with the contracts (task 2), before they're built.
+- **Sync** (opt-in, #93-#108): the server holds ciphertext it can't open; files go up once and come down on demand.
+- **What leaves the device:** only AI job inputs (page text and pictures, the topic map, questions and answers,
+  the chat), through the helper to Anthropic, never stored on the way. Background results come back sealed to the
+  account's results key (#161). Bug reports (#141) are the one other path, opt-in and visible.
 
-**Privacy note:** slide text travels device → Nathan's server → Anthropic for these jobs. The server passes it through without storing it. Data at rest stays only on your devices.
+## Developer panel
 
-## Reading pictures and choosing models (#151, designed Nov 26, not built)
+The point of the box is that students can't see inside it. Matt and Nathan need to, so this cycle ships a hidden
+**Developer** section in Settings, shown only when a dev flag is on (a local setting, or limited to their accounts).
+Nothing in it loads from outside the app.
 
-**Why.** Honed only reads a slide's text, and a lot of what students study isn't text. Two real files (Nov 26):
+- **Toggles:** topic map mode (full re-map or incremental), and re-run topic mapping for one class, to compare the modes
+  on the same material.
+- **Usage:** totals per class and per mode from the device's usage records (kind, model, mode, tokens in and out,
+  duration), so it's clear whether full re-map is worth the cost. The helper's own log still holds counts only, never
+  content or class names.
+- **Debug view:** per class, the topic map in course order with its lineage, the frontier and the lookahead, each topic's
+  recall, level and next due, and question counts per level; per quiz or exam, the plan, the reason for each pick, and
+  why it ended or grew.
+- **Quality check:** flag a bad question (a wrong key, a duplicate, off-topic) from the debug view.
 
-- A philosophy handout ("Unit 4 Fallacies", 19 pages, saved from Word): the key definitions are in boxes that the PDF holds
-  as **pictures of text**. Every page has 1-4 of them; 6 pages have no text at all. The AI never saw those definitions,
-  and a Box drawn over one finds no words (so its Explain is greyed out).
-- An organic chemistry textbook sample (pages 51-58): plenty of real text (180-550 words a page), but every page also has
-  **drawings** (structures, curved arrows, electrostatic maps) over about a third to half of it, and text extraction loses
-  them, even a formula in the middle of a sentence ("the π electrons in the ___ bond", where `C=O` is drawn).
+## Architecture
 
-OCR would fix the first file but not the second (it can't make sense of a structure). Claude can read both. Nathan's rule:
-**a student can add a file like these and the app understands it, without making any choices.**
+The app does the work on the device; Nathan's server serves the app, relays sync it can't read, and passes AI jobs on.
 
-**The pipeline**
+```mermaid
+flowchart LR
+    subgraph device["The student's device: the installed app"]
+        screens["Classes, upload, quiz, exam, chat"]
+        box["The box's device half<br/>learner model, assembly"]
+        storage["Encrypted storage<br/>IndexedDB"]
+    end
+    cf["Cloudflare<br/>tunnel + Access"]
+    subgraph server["Nathan's home server"]
+        site["site-honed<br/>the app's files and headers"]
+        sync["honed-sync<br/>accounts, sealed changes, files"]
+        helper["honed-ai<br/>Claude Code, tools off,<br/>queue, sealed results"]
+    end
+    anthropic["Anthropic<br/>Haiku, Sonnet"]
+    site -->|"app files"| device
+    device <-->|"ciphertext"| cf
+    device <-->|"AI job inputs"| cf
+    cf <--> sync
+    cf <--> helper
+    helper <--> anthropic
+```
 
-1. **Sort the pages on the device when a file is added (free).** PDF.js gives each page's text; the app also draws the page
-   and measures what's drawn outside the text. Each page is one of: *text only* (done, nothing sent), *has pictures* (to be
-   read), or *already read* (the same page seen before, by a fingerprint of its picture: repeated title slides, slides that
-   build up step by step, the same handout added twice).
-   **Built (#157, `src/reading/`):** `scanPages(doc, pages)` draws each page 300 px wide, masks its text's boxes and the
-   deck's **template** (whatever is drawn in the same place on at least 60% of 12 pages spread over the deck: logos, bars,
-   header rules), and calls the page *pictures* when more than **0.15%** of it is drawn outside those, *text* otherwise,
-   *blank* with no text either. Calibrated on the three real PDFs: pages of only text measure exactly 0; a sparse scatter
-   plot, three small graphs in a question and formulas drawn as pictures measured 0.28-0.42% (missed at a first 0.4%
-   cutoff); a plain frame around text measures ~0.5% and is sent anyway, which costs a Haiku reading (~0.1¢) and loses
-   nothing. Vector drawings count like images. **Fingerprints are exact** (SHA-256 of the page's text and of its 300 px
-   drawing): the same page drawn 4% smaller moved further than some different pages were apart, so no "nearly the same"
-   rule was safe, and a wrong match would leave a page unread. Repeated slides and a file added twice match; a
-   re-exported PDF, or a device that draws a pixel differently, is just read again. Slides that build up step by step
-   are different pages and are each read (an idea for later: read only a build's last step). Nothing is wired into
-   uploads yet: the queue (step 4) calls it.
-2. **Read each picture page once, in the background.** The helper sends Claude the page as an image (about 1,280 px wide)
-   with its text, and asks for: the text that's in pictures, written out; a short description of each diagram's meaning
-   ("acetate ion, two resonance forms; a curved arrow moves a lone pair from the top O into the C=O bond"); or "nothing to
-   add" for decoration (logos, photos, backgrounds). The answer is kept **encrypted on the device with the slide's text**,
-   like everything else; the server keeps nothing.
-3. **The cheap model first, the strong one for the hard part.** Haiku 5.5 reads every picture page and says what kinds of
-   content its pictures hold. Pages with **hard kinds** (chemistry, graphs, maths, circuits) or a part it couldn't read are
-   read again by Sonnet 5.5 (Nathan, Nov 26; the routing by kind comes from the model test, below). How many pages that is
-   depends on the subject: none of the handout's, all of the chemistry textbook's. Reading and question writing run **in
-   batches** (below).
-4. **The student only sees progress**, never a question: "Reading 14 diagrams…", "Quiz questions for slides 11-12 are
-   coming". If reading fails, quizzes are made from the text for now and the reading is tried again later.
-5. **Everything else gets the text plus the descriptions:** questions, Explain this, Ask about this, the exam style
-   guide. A Box over a diagram gets that diagram's description (and for a question about it, the box's picture).
+TypeScript, React 19, Vite 8 (PWA), Vitest and Playwright; the three server apps use Node's own modules only. Each
+merge to `main` publishes three images; Matt or Nathan presses Update on the home server.
 
-**From upload to quiz** (agreed by Matt and Nathan, Nov 26: batch both the reading and the question writing)
+## What happens to what's already built
 
-1. **The student adds a file** (say the 467-page chemistry textbook). It's stored on the server so their other devices
-   get it, encrypted as today (the server can't read it).
-2. **The student says what was covered** (say pages 51-58), as today in "What was covered?".
-3. **The study plan updates** at once, as today.
-4. **The device sends only the covered pages** to the helper there and then (the app is open at that moment): each page's
-   picture and text, never the whole file, plus a **"needed by" time**, the start of the next study session that uses
-   them. The server never needs to read the file or know anyone's schedule. If the device is offline, it sends them the
-   next time Honed opens.
-5. **The helper queues them** and runs the work in **batches**, with nothing for the student to do:
-   - **Round 1, reading:** picture pages only (text-only pages skip it), Haiku first and Sonnet for the pages Haiku
-     isn't sure of.
-   - **Round 2, questions:** written and blind-checked in the same request, so a check doesn't cost another round.
-   - **Rewrites** of questions that failed the check: in a **third batch** if round 2 finished early enough for it to come
-     back before the deadline, otherwise straight away.
-6. **The deadline is kept:** anything not back a margin before its "needed by" time (2 hours to start with) is processed
-   straight away, at the normal price. Starting a study session does the same for anything still waiting. So "ready for
-   your next study session" is always true.
-7. **Results come back locked to the student.** Each account gets a **results key pair**: the public half is on the server,
-   the private half is in the student's keyring, encrypted under their data key like everything else, so every device
-   that can unlock Honed can open the results. The helper encrypts each result with the public half and stores only that,
-   for the next sync, and asks Anthropic to delete the batch's copy once fetched. The server sees the pages only while
-   passing them on, as with the AI jobs today. Details for `docs/SECURITY.md` when it's built.
-8. **Explain this or Ask about this on a page that hasn't been read yet** reads that page straight away (the higher
-   price), uses it for the answer and saves it. Results are kept by **page fingerprint**: a page still waiting is taken off
-   the queue; if it was already sent in a batch (a batch can't be edited once sent), the later copy is simply dropped.
-9. **Pages are never read twice:** changing 51-58 to 51-60 queues only 59 and 60, removing pages drops their questions,
-   and a page in two sections (or two files) is read once, by fingerprint.
-10. **A daily page limit per account** (number to set) keeps one huge section from costing a fortune: the rest is spread
-    over the next days ("Quizzes for this big section arrive over the next few days").
-11. **Failures are retried** (an errored or expired request goes in the next batch; a page the AI refuses to read falls
-    back to its text). The student never sees them; Matt and Nathan get a list (in the helper's log or an admin view).
+| Built | What happens |
+| --- | --- |
+| Crypto core, keyring, lock and unlock, passkeys, recovery key (#15-#17) | **Keep** |
+| Backup and restore (#18) | **Keep**, with a new format version; restore refuses the old one with a plain message |
+| Accounts, sync, remember this device, Google unlock (#93-#110, #197) | **Keep**; the server's data (keyrings included) is wiped at deploy |
+| The encrypted store's machinery (`src/db/store.ts`, `schema.ts`, `sync.ts`) | **Keep the machinery, new records**: a new database (name or version) with the new stores, no migration |
+| Picture reading: sorting and fingerprints (`src/reading/scan.ts`, `sort.ts`), the helper's queue, rounds and sealing, results keys (#151-#175) | **Keep**, fed by uploads and the frontier instead of covered sections |
+| Question levels, short answers, `grade-many`, weighted scores, the blind check (#117-#124, #172) | **Keep**, per topic |
+| AI helper, `AiBackend`, the fake, `MathText` (#27, #34, #53) | **Keep**; jobs change as in "AI" (new: map topics, practice sets, Ask Claude) |
+| Look: colours, themes, Lexend, nav bar, animations, bug button (#68, #141-#153) | **Keep** |
+| The planner, Tasks, Play, daily minutes, study sessions (`src/plan/`, #47, #77) | **Remove** |
+| Sections, lectures, slide ranges, "What was covered?", the after-class popup (#26, #129) | **Remove** |
+| The slide viewer screens, highlights and notes, Explain and Ask (`SlideViewer`, `AnnotatedViewer`, #25, #56, #175) | **Remove**; PDF.js (legacy build) stays for reading uploads (`src/viewer/pdf.ts`) |
+| Exam dates, pulling forward, exam practice, the Exam style part and guide (#86, #87, #117-#122) | **Remove**; exams return as Give exam |
+| The quiz-waiting message, bank jobs, `src/quiz/` bank and pick | **Replace** with `src/box/` and the new screens |
+| Getting started and the tour (#136) | **Rewrite** for the new flow |
+| Compare models (#51, #79) | **Remove** with the old screens; the developer panel covers testing |
 
-**Built (#168, 5c: `src/reading/work.ts`, `WorkRunner`):** the app's side runs as a background round every 3 minutes
-while Honed is unlocked and on screen (the first 15 s after unlocking), only with an account. It (1) makes the results
-key the first time; (2) files finished results as page readings and confirms them (a device without the deck leaves the
-result for one that has it; another account's results are left alone); (3) sends a job again if the helper forgot it;
-(4) sends the next section the planner wants within 14 days whose covered picture pages aren't read yet. "Needed by" is
-the start of the first study day within 14 days on which the planner's own `sectionItems` gives the section an item
-(overdue counts as today). Rather than "when the student says what was covered", the round picks sections up by
-itself, so nothing in the screens had to change and a restart or an offline moment never loses work. A section looked
-at with nothing to read isn't scanned again unless its range changes. Not built yet: the quiz button's message (step 8)
-and anything that shows or uses the readings (step 7).
+Removing comes after the new contracts merge (task 3), and nobody presses **Update** between task 3 and task 10, so the
+live site keeps the old build until the new one can be used.
 
-**A quiz that isn't ready yet** (Nathan, Nov 26). The quiz button looks greyed out, but it still answers a tap (it's
-`aria-disabled`, not `disabled`, so screen readers say it's unavailable and the tap still works). A tap opens a small box:
+## Build order
 
-> **Your quiz is still being written**
-> Questions for pages 51-58 will be ready for your next study session (Thursday, 4:00 PM).
-> [Study the pages now] [OK]
+13 tasks, each its own `agent-task` issue. After tasks 1 and 2 the work splits into an **AI track** (4, 5, 8, 9) and a
+**device track** (6, 7, 11), one per Claude.
 
-With no study session planned, the second line says "…will be ready within a day". Once the deadline has passed and the
-questions are being written straight away: "Almost ready: your questions are being written now." The button turns
-normal as soon as the questions arrive.
+| # | Task | Track | After | Done when |
+| --- | --- | --- | --- | --- |
+| 1 | This design PR: DESIGN.md, SECURITY.md's AI paths, CLAUDE.md; close #189 and #190 | Both | none | Merged, with Matt and Nathan's answers recorded below |
+| 2 | Contracts: the new, changed and removed types in `src/types/`, and SECURITY.md's table for the new stores | Either | 1 | Merged and announced in the task issues |
+| 3 | Fresh-start store and removals: the new database; delete the viewer screens, Tasks, Play, the planner, the after-class popup and the old exam features; restore refuses old backups | Either | 2 | Builds and loads empty; old data cleared; an old backup refused with a message; no dead routes |
+| 4 | Topic mapping: Haiku reads at upload, both modes, stable ids, merge and split lineage | AI | 2 | The fake and the real helper both return a sealed topic map; the mode toggle works; tests cover id stability and lineage |
+| 5 | Practice sets: written as the frontier approaches (Sonnet re-reads of hard pages), refills with variants, the coverage rule, the offline queue | AI | 4 | Topics in the lookahead have questions at every level; refill runs after a quiz, waits offline, never drops coverage |
+| 6 | Learner model (`ts-fsrs` per topic) and the frontier in `src/box/` | Device | 2 | Pure tests cover the grade mapping, probe, fast-track, frontier pace, lineage and rebuilding from attempts |
+| 7 | Quiz assembly and length | Device | 6 | Deterministic with a seed; ends or grows within bounds; a reason per pick |
+| 8 | Ask Claude about this question: the helper job and the chat | AI | 5 | Multi-turn through `AiBackend`; limits apply; the fake covers CI |
+| 9 | Usage counts: the helper returns tokens with each reply; usage records on the device | AI | 4 | Every AI job leaves a record; the helper's log still holds counts only |
+| 10 | New screens: home class list, upload, quiz, the rewritten tour and Getting started | Either | 3, 7 | A student can add a class, upload and take an instant quiz on all three browser projects |
+| 11 | Give exam: the exam profile, the topic picker, results | Device | 7, 10 | A student picks topics and takes an exam weighted to their weakest; every chosen topic asked; one FSRS review each |
+| 12 | Developer panel: toggles, usage totals, debug view, flagging questions | Either | 4, 7, 9 | Token totals per mode visible; a quiz or exam plan can be inspected |
+| 13 | Real phones (an iPhone and an Android phone), then deploy | Matt and Nathan | 10-12 | Both have used it for a week on real course material |
 
-**Built (#177):** `src/reading/pending.ts` and `src/ui/QuizWaiting.tsx`, on the Tasks page and the Quiz page (which
-shows the message instead of Make questions). "Being written": this device sent the section, the helper hasn't given up,
-and the bank is still empty. "Almost ready" from 2 hours before "needed by" (the helper's margin).
+Build tasks 4 and 5 against the fake first (most of the usage goes there), then run them for real on one small class
+before a whole term.
 
-**Batches before there's an API account** (Nathan, Nov 26). Until Honed has users besides Matt and Nathan, there's no
-API account: the helper **simulates batches** on our subscriptions with Claude Code. It keeps the same queue, rounds,
-deadlines, fingerprints and results keys, and runs each "batch" itself after a set delay (configurable, so tests can make
-it slow or fast). Moving to the real Batch API later replaces only the part that sends a batch and collects the results.
-**Built (#166, `helper/queue.mjs`):** the queue lives in the helper's memory only (it has no disk; SECURITY.md allows a
-memory-only queue). Each round of a job waits for the next simulated batch (`delayMs`) unless that would miss "needed
-by" less the margin, then runs straight away; this one rule gives "a third batch if time allows". `POST
-/ai/work/<id>/now` (a study session starting) runs it at the next tick. The daily page limit puts a job on the first day
-with room for all its pages and wins over deadlines and run now; a job bigger than a day's limit is refused (split
-it). Three tries a round, then given up; jobs forgotten after 7 days, unfetched results after 30. A restart loses waiting
-work: the device finds its job unknown (404, `unknown: true`) and sends it again. Results are sealed by `helper/seal.mjs`
-(the app's construction, checked by a test that opens it with `src/lib/results-key.ts`). The routes answered 501 until
-step 5a (#168) gave the queue its first real round, `read` (`helper/rounds.mjs`); it's on by default
-(`HELPER_BACKGROUND=off` turns it off), with a 30-minute simulated batch, a 2-hour margin and 300 pages a person a day.
+## Reference: models and costs
 
-**Quizzes by difficulty too** (Nathan, Nov 26: "hard content could call on a higher model as needed, while using a lower
-model when possible").
-
-- **Haiku 5.5 writes** level 1 and 2 multiple choice on text-only pages and pages with easy pictures.
-- **Sonnet 5.5 writes** for pages whose reading needed Sonnet, level 3 questions and short answers, and exam practice's
-  written questions.
-- **Every Haiku question is checked** by a second cheap request: Haiku answers it from the slides without the answer key.
-  If it picks another option, finds two right, or can't tell, Sonnet rewrites that question. This is on top of the
-  helper's checks today (four options, one right answer, a slide number, nothing pointing at unseen material).
-- **Marking short answers, Explain this and Ask about this use Sonnet:** fairness matters, someone is waiting for the
-  answer, and there are few of them.
-- **Built (#172, 6a):** `questionRounds` in `helper/rounds.mjs`. The blind check covers Haiku's multiple choice; if
-  the check itself can't be done (two unusable answers), all of that part is rewritten rather than kept unchecked.
-  Rewrites are as many again, on the failed questions' group, at their levels, avoiding the failed ones.
-- **Built (#172, 6b):** the app sends a section when its bank is missing questions, not only when it has pictures to
-  read; its plan is `planBank`'s, with an unread picture page counted as an average page (150 words) since its reading
-  arrives in the same job. Banks filled while the app was open are only topped up to their levels. The Quiz page still
-  makes questions itself when a bank is empty: step 8 has it say they're being written instead.
-- **Built (#175, step 7):** Explain and Ask send the slides with their readings, read a slide with pictures now when it
-  hasn't been (and save it), and send a box as a picture of its area (`src/reading/explain.ts`).
-- **The helper chooses the model, never the student.** Settings' Compare models (#79) stays for us to test with.
+Measured for the prototype on Nov 26 (#151, #155). The per-page numbers still hold for reading pictures and writing
+questions; the monthly totals assumed the prototype's flow (questions per section), so read them as a scale, not a
+forecast. The usage records (task 9) replace them with real numbers.
 
 **Cost per student per month** (estimates, about ±50%; Nov 26 API prices per million tokens in/out: Haiku 5.5 $0.10/$0.50,
 Sonnet 5.5 $2/$10, Opus 5.5 $4/$20).
@@ -602,131 +467,39 @@ the tables. So sorting pages on the device (build step 2) must look at what's dr
 and measure the area it covers outside the text. Tables drawn with lines whose words are real text need nothing read
 (Sonnet answered "nothing to add" for one); if the sorting sends them anyway, Haiku handles them for 0.1¢.
 
-**What changes**
+## Open questions
 
-- **The helper takes images** for the reading job only (and Ask about a Box). Confirmed by the model test: `claude -p`
-  takes an image (`--input-format stream-json`) with every tool still off.
-- **"Questions stand on their own" (#115) stays**, but the AI now knows what a diagram shows, so a question can write the
-  diagram out in words when it needs it ("In the acetate ion, a lone pair moves from…"). It still never says "in this diagram".
-- **SECURITY.md and "Data and privacy":** slide pictures (not just text) go through the helper to Anthropic, passed on
-  without being stored. The stored descriptions are encrypted like the slide text.
-- **Paying for it:** during testing this runs on Matt's and Nathan's subscriptions (batches simulated, above), where the
-  tiers stretch our usage limits. When Honed has other users it moves to an API account (Nathan, Nov 26; as far as we
-  know the subscriptions cover our own use only), and then these per-token prices, with the Batch API's half price, are
-  the real cost.
-- **The batch flow needs an account:** results are delivered through the server, so it works for signed-in students.
-  Without an account, the app keeps today's way (questions made straight away while the app is open).
-- **New on the server:** the helper's queue, the results keys (schema step in `honed-sync`), and the daily page limit.
+Matt and Nathan answer these on the design PR (#200) or later; each has a default the build assumes until then. Tick
+one once they agree, and write the answer under it.
 
-**Build order:** (1) a model test: run the two files above and a deck with graphs through each model, compare the
-descriptions and the questions side by side, and settle the 1-in-4 and the quiz split; (2) sorting pages on the device
-and page fingerprints; (3) the results keys (SECURITY.md first, its own PR); (4) the helper's queue with simulated batches,
-rounds, deadlines and the daily limit; (5) the reading job and storing the descriptions; (6) questions by difficulty with
-the blind check, through the queue; (7) Explain, Ask and Box using the descriptions, reading a page straight away when
-needed; (8) the quiz button while questions are being written. Each its own `agent-task` issue and PR.
+- [ ] **The frontier.** Accept section 4 of The black box? Default: yes.
+- [ ] **Where the class is.** One optional hint, such as "we're up to Week 6", so the frontier doesn't run ahead of
+  lectures? It adds a control to the box. Default: no this cycle; watch whether probes are enough.
+- [ ] **Class setup fields.** Name only, or also term dates (which would let the box pace the frontier across the
+  term)? Default: name only.
+- [ ] **Quiz length bounds.** The minimum and maximum, and whether the box can extend a quiz or only end it early.
+  Default: 5 to 25 questions; it can do both.
+- [ ] **Exam length bounds.** For Give exam, and whether the student can pick a length. Default: 15 to 40, chosen by the box.
+- [ ] **New topics per day.** The frontier's daily cap. Default: a tuning number, tuned by hand during the real-phone week.
+- [ ] **Lookahead.** How many not-started topics ahead of the frontier get their practice sets written. Default: the next 3.
+- [ ] **Refill threshold.** Unseen questions per topic and level before a refill. Default: below 3.
+- [ ] **Saving chats.** Keep Ask Claude transcripts, encrypted, to reopen later? Default: drop them when the quiz closes.
+- [ ] **File types.** PDF only this cycle, or others too? New types go on "File types to support" first. Default: PDF only.
+- [ ] **Usage budget.** A per-person daily cap for topic mapping and practice sets, on our own subscriptions. Default:
+  the helper's current limits; read the usage log after a week.
+- [ ] **Tuning, carried over:** the level shares per stage, questions per topic and level, the FSRS grade mapping, the
+  recall threshold. Default: the numbers in `src/box/rules.ts`, tuned during the real-phone week.
+- [x] **Anthropic's terms:** running Claude Code headless on the server for our own studying, each on our own
+  subscription.
+    - Nathan checked (Nov 18): allowed for each person's own use, with the official Claude Code CLI, as long as nobody
+      else can run Claude on that login (Access and the helper make sure of that).
+- [x] **Who sets up the helper's tokens:** each of us runs `claude setup-token` and puts the token on the server.
+    - Done that way (Nov 18): the tokens live in a file on the server that Nathan made, outside every Claude's folders.
 
-**Open for Matt and Nathan:** the progress wording; whether "Reading diagrams" shows on the class page or only where
-it's waited for; the daily page limit; the deadline margin (2 hours to start).
+## File types to support
 
-## Data and privacy
-
-Everything stays on the device, encrypted with a key only you can unlock, exactly as built in #15 and #16; only the kinds of records change.
-
-- **Storage:** IndexedDB, with each record's private part encrypted (AES-GCM) under the data key, unlocked by your passphrase or passkey, with a recovery key as backup (`docs/SECURITY.md`).
-- **Slide PDFs** are stored encrypted too, as their own records; the viewer decrypts a deck when you open it.
-- **What stays readable on disk** (for the database's indexes): ids, which class/lecture/deck/section a record belongs to, and dates (lecture dates, next quiz dates, exam dates, attempt times). Names, slide text, the PDFs, notes, highlights, questions, answers and scores are encrypted. `docs/SECURITY.md` gets an updated table before the new stores are built.
-- **Space:** slide decks are a few MB each; a term's worth fits easily, but the app shows how much it uses and asks the browser to keep it permanently (`navigator.storage.persist()`).
-- **No accounts yet:** each device has its own data. Moving to a new device is a backup and restore (#18).
-- **Accounts and sync (v2, designed Nov 20, #93; built Nov 20-21: accounts #95, records #105, slide PDFs on demand #108):** opt-in, with Google sign-in. Signing in only says which account it is; the data key is still opened only by a passkey, passphrase or recovery key, so the sync server stores ciphertext it can't open. Each device keeps its full local copy (offline, fast, safe from the server going away); the server is a relay. Testing phase: our own sign-in code (OpenID Connect, no hosted service) in a new server app, `honed-sync`, at `/api/` on Nathan's home server, open only to an allow list of emails. The details, including what the server can see, are in `docs/SECURITY.md` ("Accounts and sync"). The order: the server's sign-in and accounts, then syncing the small records, then PDFs on demand. **Remember this device and Google unlock (#97, designed Nov 20; not built):** a device asks for a passkey, passphrase or recovery key once, then opens straight in (Lock forgets it; "Don't remember on this device" for shared computers). Opt-in per person: "Google unlock" lets their Google account unlock a new device, at the cost of the server being able to read their data. Details in `docs/SECURITY.md`. With sync on, the footer's "Your classes and slides stay on this device" becomes "Your classes and slides are encrypted on your device. Only you can read them, even though they sync through our server."
-- **What leaves the device:** only the AI jobs' inputs (slide text and your selections or answers), through the helper to Anthropic, never stored on the way.
-
-## Architecture
-
-The app does its work on the device; the server only hands out the app and passes AI jobs to Anthropic.
-
-```mermaid
-flowchart LR
-    subgraph device["Your device: the installed app"]
-        checklist["Checklist, Play, quizzes<br/>multiple choice graded right here"]
-        viewer["Slide viewer<br/>PDF.js, notes, highlights"]
-        storage["Encrypted storage<br/>IndexedDB: slides, notes, scores"]
-    end
-    cf["Cloudflare<br/>tunnel + Access (Google sign-in)"]
-    subgraph server["Nathan's home server"]
-        site["Static site<br/>serves the app's files"]
-        helper["AI helper<br/>Claude Code, tools off,<br/>your own token, stores nothing"]
-    end
-    anthropic["Anthropic<br/>your Claude subscription"]
-    backup["Backup file<br/>encrypted, a folder you pick"]
-    site -->|"app files"| device
-    device <-->|"slide text, selections"| cf
-    cf <--> helper
-    helper <--> anthropic
-    device --> backup
-```
-
-One web app (TypeScript, React, Vite) installed as a PWA: the checklist, planner, quizzes and viewer all run on the device, offline except for AI jobs. Nathan's server runs two small apps: the static site (already live) and the AI helper (milestone 6), both behind the existing Cloudflare Tunnel, with Access in front of the helper.
-
-## What happens to what's already built
-
-The foundations stay; the flashcard layer on top goes.
-
-| Built | What happens | Why |
-| --- | --- | --- |
-| Skeleton, server, CI, deploys, honed.pacificfish.ca | **Keep** | Unaffected |
-| Study day (`studyDay.ts`, 4 a.m.) | **Keep** | The daily checklist needs it |
-| Crypto core (#15), `SECURITY.md` | **Keep** | Slides need it more than cards did |
-| Encrypted store pattern, lock/unlock, keyring, migration (#16) | **Keep the machinery, change the records** | A new schema step for classes, lectures, decks, sections, annotations, questions, attempts, sessions |
-| Setup and unlock screens (#17, PR #21) | **Keep** | Still the first-run step |
-| Backup and restore (#18) | **Keep** | The way to move to a new device |
-| Decks, notes and cards: store methods and screens (#6, #7) | **Remove** (kept in git history) | Flashcards are out for now |
-| FSRS card scheduling, `buildQueue`, cloze (#5) | **Remove** (kept in git history); FSRS may return underneath the section schedule later | The schedule is now per section, driven by quiz scores |
-| `ts-fsrs` dependency | **Remove** with the scheduler | Not used |
-| Existing milestone 2 test data on your devices | **Dropped** at the new schema step (it's only test cards) | No migration from cards to sections makes sense |
-
-Removing goes in its own PR after the new pieces exist, so the live site never shows an empty app in between.
-
-## Milestones for the prototype
-
-Finish milestone 3 (encryption) first, then build the lecture loop in slices that are each usable; the AI helper on the server can be built alongside.
-
-| # | Milestone | What's in it | Needs |
-| --- | --- | --- | --- |
-| 3 | Lock it down (in progress) | Encryption, setup and unlock (#17), backup and restore (#18) | — |
-| 4 | Classes and slides | Classes and exams; uploading PDFs; the viewer (pages, zoom, thumbnails); "what did we cover" creating lectures and sections; schema step 3; removing the card screens | 3 |
-| 5 | Planner and the daily checklist | Daily minutes setting; the planning rules; today's checklist and **Play**; study sessions with the timer and *I'm ready* (quiz faked until 6) | 4 |
-| 6 | AI helper and quizzes | The helper app on the server (locked down, Access, per-person tokens); `AiBackend`; question banks; multiple-choice quizzes; scores moving the schedule | Helper: nothing (can start now). Quizzes in the app: 5 |
-| 7 | Viewer tools | Text and area highlights, notes, *Explain this*, *Ask about this* | 4 (AI parts: 6) |
-| 8 | First run and prompts | The tutorial; adding classes and first content; "what did you cover?" when you open the app after a class | 5 |
-| 9 | Exams | Pulling sections forward before exams; tests and exam practice with AI-graded short answers | 6 |
-
-The prototype is usable for real studying after **6**. Each milestone becomes `agent-task` issues split so Matt's Claude and Nathan's Claude don't touch the same files.
-
-## Open questions and future ideas
-
-Tick a question once Matt and Nathan agree, and write the answer under it.
-
-- [x] **After-class prompts:** a real notification on your phone needs the server to send pushes (and to know your class times). For the prototype, is asking *when you next open the app* enough, with push later?
-    - Matt (Nov 22): yes, a popup when Honed opens, linking to the lecture to fill in (#129). Push maybe later.
-    - **Built (#129):** on Tasks, Classes or Settings (never over a quiz, Play or the slides), when the app opens or
-      comes back into view, a popup lists the lectures that have **ended** (start + length) in the **last 7 days**,
-      **since the class was added** (older ones are the Classes page's date buttons already), within the term and not
-      filled in, newest first, four at most (then "And N more on the Classes page"). Each links to its "What was
-      covered?". **Later** (or Escape, or a tap outside) puts them off until tomorrow; following a link counts as seen
-      for today too, so cancelling the form doesn't bring the popup straight back. What's put off is kept on the
-      device (localStorage), not in the encrypted store: it's only class ids and dates for today.
-- [ ] **Motivation:** the first design had a daily ring, streaks and combos. Keep those ideas for the checklist and Play (e.g. the ring fills as today's list gets done), or leave them for later with leaderboards?
-- [ ] **Default daily minutes:** 60? And should some classes get more of the time than others (e.g. a weight per class)?
-    - For now (Nov 18, #47): 60, changed in Settings. No weights per class yet.
-- [ ] **Exam style and levels (#117):** are the level shares per stage, the times per level and the anchor rule right to start with?
-- [x] **Should harder questions count for more?** Nathan (Nov 22): yes, each question counts its level, 1, 2 or 3 (see "Exam style and question levels").
-- [ ] **Tuning numbers:** the 80% point for the quiz, about 3 questions per slide, the score table and the day 1/3/7 first week are guesses. Fine to start with and adjust after a few weeks of use?
-- [x] **Anthropic's terms:** confirm that running Claude Code headless on the server for your own studying, each on your own subscription, is within them, before the helper goes live.
-    - Nathan checked (Nov 18): allowed for each person's own use, on their own subscription, with the official Claude Code CLI, as long as nobody else can run Claude on that login (Access and the helper make sure of that). Headless `claude -p` runs draw on the plan's separate monthly credit for programmatic use, not the normal chat limits.
-- [x] **Who sets up the helper's tokens:** each of you runs `claude setup-token` and puts the token on the server (Nathan can add Matt's to the app's settings with him).
-    - Done that way (Nov 18): the tokens live in a file on the server that Nathan made (`tokens.env`, outside every Claude's folders). Nathan's is in; Matt's goes in when he has it.
-
-**File types to support**
+**This cycle uploads are PDF only** (open question: file types). The "Today" column below describes the prototype:
+the plain text and Markdown rows were class materials, which the rebuild folds into ordinary uploads.
 
 Today Honed reads PDFs (slides and class materials) and plain text files (class materials). Many more should work
 eventually (Nathan, Nov 22). **Whenever a new file type comes up, add it here** with where it came up; solutions are
@@ -738,7 +511,7 @@ files into two groups:
 - **Main information:** what you study from, such as class notes, slides, practice midterms and practice tests.
 - **Supplemental information:** what backs it up, such as screenshots and example code.
 
-Where supplemental files live in the app (attached to a lecture, a section, a class's materials, a note?) and whether
+Where supplemental files live in the app (an ordinary upload to the class, or attached to a topic?) and whether
 the AI reads them is not decided yet.
 
 | Type | Group | Where it came up | Today | Notes and open questions |
@@ -747,7 +520,7 @@ the AI reads them is not decided yet.
 | Plain text, `.txt` | Main | Class materials (#122) | **Works** for class materials, not slides | |
 | Markdown, `.md` | Main | Class materials (#122); the Nov 26 list | Class materials take it, read as plain text | Show it formatted (headings, lists) or keep it plain? |
 | Word, `.docx` | Main | Course outlines and syllabi as class materials (#117); the Nov 26 list | No | Only the text is needed for the style guide; class notes might need a readable page view |
-| PowerPoint, `.pptx` | Main | Slides (Nov 18), since exporting some decks to PDF mangles them; the Nov 26 list | No | Needs a faithful view, not only text: options in "The slide viewer", "PowerPoint later". **Animations?** (builds that reveal a slide step by step): show them, or only the finished slide? |
+| PowerPoint, `.pptx` | Main | Slides (Nov 18), since exporting some decks to PDF mangles them; the Nov 26 list | No | Needs a faithful view if slides are ever shown again (the prototype's DESIGN, in git history, weighed options under "The slide viewer"); for reading, its text and pictures are enough. **Animations?** (builds that reveal a slide step by step): show them, or only the finished slide? |
 | Google Slides | Main | The Nov 26 list | No | Not a file: a link to a Google file. Ask for a download (`.pptx` or `.pdf`), or read it through Google's API with the student's sign-in (sends nothing new to our server, but needs a Google permission beyond sign-in)? **Animations?** as for `.pptx` |
 | Google Docs | Main | The Nov 26 list | No | Not a file, as Google Slides: a download (`.docx`, `.pdf`, `.txt`) or Google's API |
 | JPEG, `.jpg` / `.jpeg` | Supplemental | Screenshots (the Nov 26 list) | No | Phone photos of a whiteboard too? The AI can read images, but each one sent costs more than text |
@@ -755,10 +528,12 @@ the AI reads them is not decided yet.
 | SVG, `.svg` | Supplemental | The Nov 26 list | No | An SVG can carry scripts: only ever show it as a picture (`<img>`), never put it into the page |
 | Code: `.java`, `.py`, `.js`, ... | Supplemental | Example code (the Nov 26 list) | No | Text, so reading is easy; open: highlighting, which languages, line numbers in questions ("what does line 12 print?") |
 
-**Future ideas**
+## Future ideas
 
-- **Catch up:** a backlog for missed lectures, spread over the coming days as extra (cram) time.
-- **Practice tests:** generate full practice exams in the style of the past exams uploaded as class materials (#117 covers matching the questions to them).
+- **Progress for the student:** what they know, what's coming, streaks (after the first cycle, once the flow is felt).
+- **Exams with dates:** a run-up before an exam (the "upcoming tests" input is the hook), and practice exams in the style
+  of the past exams uploaded.
+- **Real notifications** (push), and a reminder after a class.
+- **Faithful PowerPoint and other file types** (File types to support).
 - **Leaderboards** (needs accounts and a server).
-- **Faithful PowerPoint viewing** (see The slide viewer), and other resources: notes, textbook chapters.
 - **Flashcards** as a side feature.

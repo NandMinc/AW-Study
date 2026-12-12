@@ -45,16 +45,21 @@ merged PR ignores later pushes.
 
 ## The product in one paragraph
 
-**Redesigned Nov 18 (read `docs/DESIGN.md`; the flashcard design is history).** A local-first PWA
-built around **lectures**: you add classes (days, times, length, exam dates), and after each lecture
-the slides (PDF) and the range covered, which becomes a **section**. A planner fits sections into
-your daily study minutes (a lecture's length is its first-week budget) and shows today's checklist
-with a **Play** button. A study session shows the original slides in a built-in viewer (PDF.js,
-with notes and highlights), then a **multiple-choice quiz** from a per-section question bank made
-by AI. The score sets when the section comes back, the next quiz's size, and any extra study time
-in later days (never an immediate re-study). Everything is stored encrypted on the device. AI runs
-as Claude Code in a locked-down helper on Nathan's home server, on Matt's and Nathan's own
-subscriptions. Flashcards and FSRS card scheduling are out for now.
+**The black box rebuild (Dec 12, #199; read `docs/DESIGN.md`, the prototype's design is in git history).** A
+local-first PWA for learning courses by quizzing. The student adds classes and uploads each class's files (PDFs) at any
+time, and taps a class to take a quiz, or **Give exam** to take an exam on the topics they pick. Everything in between is
+a hidden **black box**: an AI half (Claude, in the background through the helper) reads the uploads, maps each class into
+**topics** with stable ids and writes a practice set per topic as the student's **frontier** approaches it; a device half
+(pure code, no network) tracks each topic with **FSRS** (`ts-fsrs`) and assembles each quiz instantly, so a quiz never
+waits on the AI and works offline. After answering, the student can **Ask Claude** about that one question. There's no
+daily plan, slide viewer or progress screen this cycle. Everything is stored encrypted on the device, with optional sync
+through a server that holds only ciphertext. AI runs as Claude Code in a locked-down helper on Nathan's home server, on
+Matt's and Nathan's own subscriptions.
+
+**Rebuild in progress:** the build order is in `docs/DESIGN.md` ("Build order", 13 tasks). Until task 3 removes them,
+the prototype's planner, sections, viewer screens and exam features are still in the code and still described under
+Layout below; each task updates Layout for what it adds or removes. **Don't press Update** on the home server between
+task 3 and task 10: `main` has no way to study in between.
 
 ## Stack and commands
 
@@ -198,25 +203,33 @@ TypeScript, React 19, Vite 8 (with vite-plugin-pwa), Vitest, Playwright. Node 24
   public material (e.g. MIT OpenCourseWare).
 - Encryption uses WebCrypto building blocks only (AES-GCM, PRF/PBKDF2 for keys). No home-made crypto.
 
-**The schedule** (DESIGN, "Planning the day")
-1. Only quiz answers move a section's schedule, never time spent looking at slides.
-2. Quiz attempts and study sessions are only ever added to, never edited: they are the history the
-   schedule learns from.
-3. A low score adds study time in later days; it never sends the user back into the slides on the
-   spot.
-4. The planner never plans more than the daily minutes, except before an exam, and then says so.
-5. The tuning numbers (score table, day 1/3/7, 80% point, questions per slide) live in one settings
-   file, so they can change without touching the logic.
+**The schedule** (DESIGN, "The black box")
+1. Only quiz and exam answers change a topic's learner state, never uploads, chat or time spent.
+2. Quiz attempts are only ever added, never edited: they are the history, and the learner state is rebuilt from them
+   (through the topic lineage when topics merge or split).
+3. A low score brings the topic back sooner and lowers its level. It never forces re-reading.
+4. A quiz never waits on the AI: assembly uses only what's already on the device. Quiz and exam length stay within the
+   minimums and maximums in `src/box/rules.ts`.
+5. Refill never removes coverage: every topic keeps questions at every level.
+6. The costly AI work follows the frontier: practice sets are written for the topics coming up, not a whole term at once.
+7. The tuning numbers (FSRS grade mapping, recall threshold, lookahead, quiz and exam bounds, level shares) live in one
+   file, `src/box/rules.ts`, so they can change without touching the logic. (Until task 6 builds it, the prototype's
+   numbers are in `src/plan/rules.ts`.)
 
 **AI**
-- Every AI job (make questions, grade a short answer, explain, ask) goes through the `AiBackend`
-  interface; tests use a fake backend, so CI never spends usage or sends data.
-- Multiple-choice quizzes are graded on the device and need no AI at quiz time (the question bank
-  is made earlier).
+- Every AI job (read a page, map topics, write or refill a practice set, mark short answers, Ask Claude) goes through
+  the `AiBackend` interface; tests use a fake backend, so CI never spends usage or sends data.
+- Every AI job follows something the student did (an upload, a quiz ending, a tap). Nothing is sent just because a
+  page was opened.
+- Quizzes are assembled and their multiple choice marked on the device, with no AI at quiz time (the practice set is
+  written earlier); only short answers go to be marked, at the end.
+- Each AI reply carries its token counts; the device keeps them for the developer panel, and the helper logs counts
+  only, never content or class names.
 - The AI helper on the server (milestone 6) runs Claude Code headless with **all tools off**, fixed
   prompts per job, no logging of content, limits per person, in an isolated container. Its tokens
   are created and installed by Matt and Nathan themselves, never by a Claude.
-- Questions must be checked before use: four options, one right answer among them, a slide number.
+- Questions must be checked before use: four options, one right answer among them, their topic and source pages;
+  Haiku's questions also pass the blind check (#172).
 
 **File types**
 - Honed reads PDFs and plain text today. Whenever a new file type comes up (a user's file, a request, a
