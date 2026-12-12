@@ -20,7 +20,7 @@ import type { MapMode } from '../types/box';
 import { CryptoError, type EncryptedRecord, type ResultsKey, type SealedResult } from '../types/crypto';
 import type { MadeQuestion } from './backend';
 import { buildMapRequest, getMapMode } from './map-class';
-import { practiceNeeds, practiceRequest, topicPages, toQuestionInputs } from './practice';
+import { drawHardPages, practiceNeeds, practiceRequest, topicPages, toQuestionInputs, withPictures } from './practice';
 import { readUsage, usageRecords } from './usage';
 
 export const WORK = {
@@ -184,8 +184,11 @@ async function sendPractice(store: StudyStore, key: ResultsKey, accountId: strin
   for (const need of practiceNeeds(map, questions, await store.listAttempts(courseId))) {
     if (practiceOut(state, need.topicId)) continue;
     const topic = map!.topics.find((t) => t.id === need.topicId)!;
-    const pages = await topicPages(store, topic);
-    if (!pages.length) continue;
+    const found = await topicPages(store, topic);
+    if (!found.length) continue;
+    // Its hard pages go as pictures, for the helper's reading round to read well (Sonnet for hard content, #204)
+    const images = await drawHardPages(store, found);
+    const pages = withPictures(found, images);
     const request = practiceRequest(pages, need, questions);
     const id = crypto.randomUUID();
     const note: WorkNote = { kind: 'practice', courseId, topicId: topic.id, refs: pages.map((p) => p.ref), variantOf: need.variantOf };
@@ -195,8 +198,8 @@ async function sendPractice(store: StudyStore, key: ResultsKey, accountId: strin
       publicKey: b64(key.publicKey),
       neededBy: null,
       note: packNote(await store.sealWorkNote(id, note)),
-      reading: 'quick',
-      pages: await Promise.all(pages.map(async (p, i) => ({ page: i + 1, fp: await keyedFingerprint(key, p.fingerprint), text: request.pages[i]!.text, image: null }))),
+      reading: images.size ? 'full' : 'quick',
+      pages: await Promise.all(pages.map(async (p, i) => ({ page: i + 1, fp: await keyedFingerprint(key, p.fingerprint), text: request.pages[i]!.text, image: images.has(i) ? b64(images.get(i)!) : null }))),
       questions: { requests: [{ pages: request.pages.map((p) => p.page), count: request.count, mix: request.mix }], guide: null, avoid: request.avoid ?? [] },
     };
     const res = await fetcher('/ai/work', { method: 'POST', credentials: 'same-origin', headers: json, body: JSON.stringify(body) });
@@ -282,8 +285,28 @@ async function fileResults(store: StudyStore, key: ResultsKey, accountId: string
   return { mapped, stale, questions };
 }
 
-/** Files a practice set's questions under its topic. A topic that's gone (merged, split, dropped) gets none. */
+/**
+ * Files a practice set: first what its pages' pictures were read as (kept, so they're read once), then its questions
+ * under its topic. A topic that's gone (merged, split, dropped) gets no questions.
+ */
 async function filePractice(store: StudyStore, note: Extract<WorkNote, { kind: 'practice' }>, result: unknown): Promise<number> {
+  const readings = (result as { readings?: unknown } | null)?.readings;
+  if (Array.isArray(readings)) {
+    const pagesOf = new Map<string, Awaited<ReturnType<StudyStore['getFilePages']>>>();
+    for (const item of readings as { page: number; model: string; reading: { pictureText: string; figures: { label: string; description: string }[]; kinds: string[]; decorativeOnly: boolean } }[]) {
+      const ref = note.refs[item.page - 1];
+      if (!ref) continue;
+      try {
+        if (!pagesOf.has(ref.fileId)) pagesOf.set(ref.fileId, await store.getFilePages(ref.fileId));
+        const page = pagesOf.get(ref.fileId)!.find((p) => p.page === ref.page);
+        if (!page) continue;
+        const { pictureText, figures, kinds, decorativeOnly } = item.reading;
+        await store.savePageReading({ fileId: ref.fileId, page: ref.page, fingerprint: page.fingerprint, pictureText, figures, kinds: kinds as never, decorativeOnly, model: item.model });
+      } catch (err) {
+        if (!(err instanceof StoreError)) throw err; // the file or page left the class meanwhile: nothing to keep
+      }
+    }
+  }
   const made = (result as { questions?: unknown } | null)?.questions;
   if (!Array.isArray(made) || !made.length) return 0;
   const map = await store.getTopicMap(note.courseId);

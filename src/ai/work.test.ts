@@ -10,6 +10,16 @@ import { mapRound, questionRounds, readingRound } from '../../helper/rounds.mjs'
 import { openStudyStore, type StudyStore } from '../db/store';
 import type { SyncState } from '../db/sync';
 import { fakePdf, newDataKey, testKeyring, testPages } from '../db/test-helpers';
+import { fileURLToPath } from 'node:url';
+import { GlobalWorkerOptions } from 'pdfjs-dist/legacy/build/pdf.mjs';
+import { beforeAll } from 'vitest';
+import { setPdfAssetBase } from '../viewer/pdf';
+import { graphDrawing, makePdf } from '../viewer/test-pdf';
+
+beforeAll(() => {
+  GlobalWorkerOptions.workerSrc = new URL('../../node_modules/pdfjs-dist/legacy/build/pdf.worker.mjs', import.meta.url).href;
+  setPdfAssetBase(fileURLToPath(new URL('../../node_modules/pdfjs-dist/', import.meta.url)));
+});
 import type { Course } from '../types/box';
 import { forgetResultsKeys, queueMapping, requestPractice, unpackNote, workOnce } from './work';
 
@@ -30,6 +40,11 @@ function fakeClaude() {
   const opts = { sameWording: false }; // every question worded the same (an AI repeating itself)
   const run = async ({ prompt, onUsage }: { prompt: string; onUsage?: (u: { input: number; output: number }) => void }) => {
     prompts.push(prompt);
+    // Reading a page's picture (no DATA block): a graph, so Haiku's reading is followed by Sonnet's
+    if (!prompt.includes('<<<DATA ')) {
+      onUsage?.({ input: 1_500, output: 120 });
+      return JSON.stringify({ pictureText: 'Read from the graph', figures: [{ label: 'Graph', description: 'Growth over time.' }], kinds: ['graph'], decorativeOnly: false, unsure: false, unsureWhy: '' });
+    }
     const nonce = /<<<DATA (\w+)>>>/.exec(prompt)![1];
     const raw = JSON.parse(prompt.split(`<<<DATA ${nonce}>>>\n`)[1]!.split(`\n<<<END DATA ${nonce}>>>`)[0]!) as Record<string, unknown>;
     onUsage?.({ input: 5_000, output: 300 });
@@ -435,6 +450,36 @@ describe('practice sets in the background, end to end (#204)', () => {
     expect(round.questions).toBe(2); // one multiple choice, and the short answer
     expect(round.practice).toEqual([]);
     expect((await store.getWorkState()).sent).toEqual({});
+  });
+
+  it('sends a topic’s hard page as a picture, and keeps what Sonnet read on it', async () => {
+    const s = servers();
+    await setUp();
+    const pdf = makePdf([{ title: 'Growth', body: 'A graph of growth.', drawing: graphDrawing(100, 150, 300, 200) }, { title: 'Words', body: 'Only words.' }]);
+    const file = await store.addFile({
+      courseId: course.id,
+      title: '',
+      fileName: 'Week 1.pdf',
+      data: pdf,
+      pages: [
+        { page: 1, text: 'Growth A graph of growth.', sort: 'pictures', fingerprint: { text: 't1', look: 'l1' } },
+        { page: 2, text: 'Words Only words.', sort: 'text', fingerprint: { text: 't2', look: 'l2' } },
+      ],
+    });
+    await store.savePageReading({ fileId: file.id, page: 1, fingerprint: { text: 't1', look: 'l1' }, pictureText: 'Haiku saw this', figures: [], kinds: ['graph'], decorativeOnly: false, model: 'claude-haiku-5-5' });
+    await store.saveTopicMap(course.id, { mode: 'full', topics: [{ id: 't1', name: 'Growth', summary: 'Growth.', position: 0, positionHint: '', difficulty: 0.5, sources: [{ fileId: file.id, page: 1 }, { fileId: file.id, page: 2 }], mergedFrom: [], splitFrom: null }], retired: [], fileIds: [file.id] });
+    await requestPractice(store, course.id);
+    await workOnce(store, options(s));
+    const job = s.calls.filter((c) => c.url === '/ai/work').at(-1)!.body as { reading: string; pages: { page: number; text: string; image: string | null }[] };
+    expect(job.reading).toBe('full');
+    expect(job.pages[0]!.image).toMatch(/^iVBORw0KGgo/); // a PNG, base64url
+    expect(job.pages[0]!.text).toBe('Growth A graph of growth.'); // its own text only: Haiku's old reading isn't sent
+    expect(job.pages[1]!.image).toBeNull();
+    await settle(s);
+    expect((await workOnce(store, options(s)))!.questions).toBeGreaterThan(0);
+    // Haiku read it, found a graph, and Sonnet read it again: Sonnet's reading is kept
+    expect((await store.listPageReadings(file.id))[0]).toMatchObject({ page: 1, model: 'claude-sonnet-5-5', pictureText: 'Read from the graph' });
+    expect((await store.listUsage(course.id)).filter((u) => u.kind === 'read').map((u) => u.model).sort()).toEqual(['claude-haiku-5-5', 'claude-sonnet-5-5']);
   });
 
   it('asks for practice only on a device with an account', async () => {

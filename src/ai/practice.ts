@@ -12,7 +12,9 @@
 // is retired here, so a topic never loses a level it had (the coverage rule).
 import { questionKey } from '../db/box';
 import { PRACTICE } from '../box/rules';
-import type { Attempt, BoxStore, Level, PageRef, PracticeQuestion, PracticeQuestionInput, Topic, TopicMap } from '../types/box';
+import { drawPagePng } from '../reading/scan';
+import type { Attempt, BoxStore, FilePage, Level, PageReading, PageRef, PracticeQuestion, PracticeQuestionInput, ReadingKind, Topic, TopicMap } from '../types/box';
+import { openPdf } from '../viewer/pdf';
 import type { AiBackend, MadeQuestion, MakeQuestionsRequest, QuestionMix, SlideText } from './backend';
 import { pageText } from './map-class';
 
@@ -72,6 +74,53 @@ export interface PracticePage {
   ref: PageRef;
   text: string;
   fingerprint: { text: string; look: string };
+  /** A page whose pictures want a strong read before questions are written (needsStrongRead), and its own text. */
+  hard: boolean;
+  plain: string;
+}
+
+/** What a page's pictures hold that Haiku isn't enough for (helper/reading.mjs HARD_KINDS, the model test #155). */
+export const HARD_KINDS: readonly ReadingKind[] = ['chemistry', 'graph', 'maths', 'circuit'];
+export const STRONG_MODEL = 'claude-sonnet-5-5';
+
+/**
+ * Whether a page's pictures should be read (again) before its questions are written (DESIGN section 5): a picture page
+ * not read yet, or one Haiku read that holds hard content. Sonnet's readings, decoration and text pages need nothing.
+ */
+export function needsStrongRead(page: FilePage, reading?: PageReading): boolean {
+  if (page.sort !== 'pictures') return false;
+  if (!reading) return true;
+  return reading.model !== STRONG_MODEL && !reading.decorativeOnly && reading.kinds.some((k) => HARD_KINDS.includes(k));
+}
+
+/** Draws the hard pages as pictures, by index into `pages`. A page that can't be drawn (no PDF here) is left out. */
+export async function drawHardPages(store: BoxStore, pages: PracticePage[]): Promise<Map<number, Uint8Array>> {
+  const out = new Map<number, Uint8Array>();
+  const byFile = new Map<string, number[]>();
+  pages.forEach((p, i) => p.hard && byFile.set(p.ref.fileId, [...(byFile.get(p.ref.fileId) ?? []), i]));
+  for (const [fileId, indexes] of byFile) {
+    let pdf: Awaited<ReturnType<typeof openPdf>> | null = null;
+    try {
+      pdf = await openPdf(await store.getFileData(fileId));
+      for (const i of indexes) {
+        try {
+          out.set(i, await drawPagePng(pdf.doc, pages[i]!.ref.page));
+        } catch {
+          // This page couldn't be drawn: it goes with what was read before
+        }
+      }
+    } catch {
+      // The PDF isn't on this device (or won't open): its pages go with what was read before
+    } finally {
+      await pdf?.close();
+    }
+  }
+  return out;
+}
+
+/** The pages as they go once the hard ones are drawn: a drawn page carries only its own text (the AI reads the rest). */
+export function withPictures(pages: PracticePage[], images: Map<number, Uint8Array>): PracticePage[] {
+  return pages.map((p, i) => (images.has(i) ? { ...p, text: p.plain } : p));
 }
 
 /** The helper's limits on the questions job (helper/jobs.mjs LIMITS): characters a page and in all. */
@@ -96,10 +145,11 @@ export async function topicPages(store: BoxStore, topic: Topic): Promise<Practic
     }
     const page = file.pages.get(ref.page);
     if (!page) continue;
-    const text = pageText(page, file.readings.get(ref.page)).slice(0, PAGE_TEXT);
+    const reading = file.readings.get(ref.page);
+    const text = pageText(page, reading).slice(0, PAGE_TEXT);
     if (used + text.length > TOTAL_TEXT) break;
     used += text.length;
-    out.push({ ref, text, fingerprint: page.fingerprint });
+    out.push({ ref, text, fingerprint: page.fingerprint, hard: needsStrongRead(page, reading), plain: page.text.slice(0, PAGE_TEXT) });
   }
   return out;
 }
@@ -140,8 +190,18 @@ export async function writePracticeNow(store: BoxStore, ai: AiBackend, courseId:
   let added = 0;
   for (const need of practiceNeeds(map, await store.listQuestions(courseId), await store.listAttempts(courseId))) {
     const topic = map!.topics.find((t) => t.id === need.topicId)!;
-    const pages = await topicPages(store, topic);
+    let pages = await topicPages(store, topic);
     if (!pages.length) continue;
+    // Its hard pages read first (Haiku, then Sonnet when it holds hard content), and kept, so they're read once
+    if (pages.some((p) => p.hard)) {
+      const images = await drawHardPages(store, pages);
+      for (const [i, image] of images) {
+        const p = pages[i]!;
+        const read = await ai.readPage({ text: p.plain, image }, options.signal);
+        await store.savePageReading({ fileId: p.ref.fileId, page: p.ref.page, fingerprint: p.fingerprint, ...read.reading, model: read.model });
+      }
+      if (images.size) pages = await topicPages(store, topic);
+    }
     const existing = await store.listQuestions(courseId);
     const made = await ai.makeQuestions(practiceRequest(pages, need, existing), options.signal);
     const inputs = toQuestionInputs(made, topic.id, pages.map((p) => p.ref), need.variantOf, existing);

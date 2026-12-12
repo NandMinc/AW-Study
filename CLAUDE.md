@@ -108,8 +108,8 @@ TypeScript, React 19, Vite 8 (with vite-plugin-pwa), Vitest, Playwright. Node 24
   `work.ts` (#203): background work for an account, rebuilt for the box: `queueMapping` (map work, a sealed note),
   `workOnce` (results key, file results: a map made from an older one than the class has now is mapped again, never
   saved), run by `WorkRunner` while unlocked; the work state's types are in `src/db/work.ts`. `practice.ts` (#204):
-  `practiceNeeds` (first sets in the lookahead, refills), a topic's pages and request, the questions filed under the
-  topic with `variantOf`; `writePracticeNow` without an account; `work.ts` sends them for an account
+  `practiceNeeds` (first sets in the lookahead, refills), a topic's pages and request (hard pages drawn as pictures:
+  `needsStrongRead`, `drawHardPages`), the questions filed under the topic with `variantOf`; `writePracticeNow` without an account; `work.ts` sends them for an account
   (`requestPractice` after a quiz).
 - `src/box/`: the black box's device half. `rules.ts`: the tuning numbers (practice sets so far, #204).
 - `src/ui/`: the screens (React). `route.ts` (hash routes, no router library), `store-context.ts`

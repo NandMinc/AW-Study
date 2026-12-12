@@ -185,6 +185,11 @@ files) as ordinary page work through the helper's reading, questions, blind-chec
 keeps the page references. An upload (through its new map) or a quiz marks the class pending, and the next round sends
 what it needs, so offline it simply waits; a set coming back is never a reason to send another (a short set waits for
 the student's next quiz). Without an account, `writePracticeNow` writes them while the app is open.
+A topic's **hard pages** are read well first: a picture page not read yet, or one Haiku read that holds hard content
+(chemistry, graphs, maths, circuits), goes as a picture with only its own text, for the helper's reading round (Haiku,
+then Sonnet for hard content; a page Haiku read at upload costs one Sonnet read). The new reading is kept, so each page is
+read well once. Without an account, the same pages go through `readPage` first. A page that can't be drawn (its PDF
+isn't on this device) goes with what was read before.
 
 ### 3. Learner model (device)
 

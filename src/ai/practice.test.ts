@@ -2,14 +2,24 @@
 // quiz), what's sent for a topic, what comes back as practice questions, and writing them now with the fake AI against
 // a real in-memory store.
 import 'fake-indexeddb/auto';
-import { beforeEach, describe, expect, it } from 'vitest';
+import { fileURLToPath } from 'node:url';
+import { GlobalWorkerOptions } from 'pdfjs-dist/legacy/build/pdf.mjs';
+import { beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { setPdfAssetBase } from '../viewer/pdf';
+import { graphDrawing, makePdf } from '../viewer/test-pdf';
 import { PRACTICE } from '../box/rules';
 import { openStudyStore, type StudyStore } from '../db/store';
 import { fakePdf, testPages } from '../db/test-helpers';
 import type { Attempt, ChoiceQuestion, Course, Level, PracticeQuestion, ShortQuestion, Topic, TopicMap } from '../types/box';
 import type { MadeQuestion } from './backend';
 import { FakeAiBackend } from './fake';
-import { practiceNeeds, practiceRequest, topicPages, toQuestionInputs, writePracticeNow } from './practice';
+import { needsStrongRead, practiceNeeds, practiceRequest, topicPages, toQuestionInputs, writePracticeNow } from './practice';
+import type { FilePage, PageReading } from '../types/box';
+
+beforeAll(() => {
+  GlobalWorkerOptions.workerSrc = new URL('../../node_modules/pdfjs-dist/legacy/build/pdf.worker.mjs', import.meta.url).href;
+  setPdfAssetBase(fileURLToPath(new URL('../../node_modules/pdfjs-dist/', import.meta.url)));
+});
 
 const topic = (id: string, position: number, sources = [{ fileId: 'f1', page: position + 1 }]): Topic => ({
   id,
@@ -100,10 +110,27 @@ describe('which topics need questions', () => {
   });
 });
 
+describe('which pages want a strong read first', () => {
+  const page = (sort: FilePage['sort']): FilePage => ({ page: 1, text: 'x', sort, fingerprint: { text: 't', look: 'l' } });
+  const reading = (model: string, kinds: PageReading['kinds'], decorativeOnly = false) => ({ model, kinds, decorativeOnly }) as PageReading;
+  it('a picture page not read yet, or one Haiku read that holds hard content', () => {
+    expect(needsStrongRead(page('pictures'))).toBe(true);
+    expect(needsStrongRead(page('pictures'), reading('claude-haiku-5-5', ['graph']))).toBe(true);
+    expect(needsStrongRead(page('pictures'), reading('claude-haiku-5-5', ['diagram', 'chemistry']))).toBe(true);
+  });
+  it('not a text page, Sonnet’s reading, easy content or decoration', () => {
+    expect(needsStrongRead(page('text'))).toBe(false);
+    expect(needsStrongRead(page('blank'))).toBe(false);
+    expect(needsStrongRead(page('pictures'), reading('claude-sonnet-5-5', ['graph']))).toBe(false);
+    expect(needsStrongRead(page('pictures'), reading('claude-haiku-5-5', ['diagram', 'text']))).toBe(false);
+    expect(needsStrongRead(page('pictures'), reading('claude-haiku-5-5', ['graph'], true))).toBe(false);
+  });
+});
+
 describe('what goes to the AI and what comes back', () => {
   const pages = [
-    { ref: { fileId: 'f2', page: 7 }, text: 'Seven', fingerprint: { text: 't', look: 'l' } },
-    { ref: { fileId: 'f1', page: 3 }, text: 'Three', fingerprint: { text: 't', look: 'l' } },
+    { ref: { fileId: 'f2', page: 7 }, text: 'Seven', fingerprint: { text: 't', look: 'l' }, hard: false, plain: 'Seven' },
+    { ref: { fileId: 'f1', page: 3 }, text: 'Three', fingerprint: { text: 't', look: 'l' }, hard: false, plain: 'Three' },
   ];
   const need = { topicId: 't1', reason: 'refill' as const, mix: { choice: [1, 1, 0] as [number, number, number], short: 0 }, variantOf: { 1: ['old1'], 2: [], 3: [] } };
 
@@ -172,6 +199,33 @@ describe('writing them now (no account), against the store', () => {
     const calls = ai.calls.length;
     expect(await writePracticeNow(store, ai, course.id)).toBe(0);
     expect(ai.calls.length).toBe(calls);
+  });
+
+  it('reads a topic’s hard pages from their pictures first, keeps the reading, and reads them only once', async () => {
+    // A real PDF: page 1 has a graph (sorted as pictures, read by Haiku at upload as a graph), page 2 is text
+    const pdf = makePdf([{ title: 'Growth', body: 'A graph of growth.', drawing: graphDrawing(100, 150, 300, 200) }, { title: 'Words', body: 'Only words.' }]);
+    const pages: FilePage[] = [
+      { page: 1, text: 'Growth A graph of growth.', sort: 'pictures', fingerprint: { text: 't1', look: 'l1' } },
+      { page: 2, text: 'Words Only words.', sort: 'text', fingerprint: { text: 't2', look: 'l2' } },
+    ];
+    const file = await store.addFile({ courseId: course.id, title: '', fileName: 'Week 1.pdf', data: pdf, pages });
+    await store.savePageReading({ fileId: file.id, page: 1, fingerprint: { text: 't1', look: 'l1' }, pictureText: '', figures: [], kinds: ['graph'], decorativeOnly: false, model: 'claude-haiku-5-5' });
+    await store.saveTopicMap(course.id, { mode: 'full', topics: [topic('t1', 0, [{ fileId: file.id, page: 1 }, { fileId: file.id, page: 2 }])], retired: [], fileIds: [file.id] });
+    const ai = new FakeAiBackend();
+    await writePracticeNow(store, ai, course.id);
+    const reads = ai.calls.filter((c) => c.job === 'readPage') as Extract<FakeAiBackend['calls'][number], { job: 'readPage' }>[];
+    expect(reads).toHaveLength(1);
+    expect([...reads[0]!.request.image.slice(0, 4)]).toEqual([0x89, 0x50, 0x4e, 0x47]); // a PNG of the page
+    expect(reads[0]!.request.text).toBe('Growth A graph of growth.');
+    // The new reading replaced Haiku's, and the questions were written with it
+    expect((await store.listPageReadings(file.id))[0]).toMatchObject({ page: 1, pictureText: 'Words from the picture.' });
+    const asked = ai.calls.find((c) => c.job === 'makeQuestions') as Extract<FakeAiBackend['calls'][number], { job: 'makeQuestions' }>;
+    expect(asked.request.pages[0]!.text).toContain('Words from the picture.');
+    // Its kinds are easy now (the fake reads a diagram): a refill doesn't read it again
+    const seen = (await store.listQuestions(course.id)).filter((q) => q.level === 1).slice(0, 3);
+    await store.recordAttempt({ courseId: course.id, profile: 'quiz', examTopicIds: null, seed: 1, startedAt: '2026-12-12T10:00:00.000Z', finishedAt: '2026-12-12T10:05:00.000Z', answers: seen.map((q) => ({ form: 'choice', questionId: q.id, chosen: 0, ms: 1 })) });
+    await writePracticeNow(store, ai, course.id);
+    expect(ai.calls.filter((c) => c.job === 'readPage')).toHaveLength(1);
   });
 
   it('after a quiz: refills what ran low as variants, and brings the next topic into the lookahead', async () => {
