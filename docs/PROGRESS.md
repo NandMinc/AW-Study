@@ -84,7 +84,7 @@ slides" and "M6: AI helper and quizzes":
 | App icon in the new colours: green on dark grey | #187 | Matt's Claude | `public/icons/` (the SVG and its PNGs), the background in `tools/make-icons.mjs`, the icon part of `docs/design/README.md` | **Done** (PR #188) |
 | Black box rebuild, task 1: the design PR (DESIGN.md rewritten, SECURITY.md's AI paths, CLAUDE.md) | #199 | Matt's Claude | `docs/DESIGN.md`, `docs/SECURITY.md` (the AI section, the background-work passages, backups), `CLAUDE.md` (the product paragraph, the schedule and AI rules), this file | **Done** (PR #200). Tasks 2-13: issues to make from DESIGN's Build order |
 | Black box task 2: the contracts | #201 | Matt's Claude | new `src/types/box.ts` (+ test), SECURITY.md's "After the black box rebuild" table and backup version 2, a Layout line in CLAUDE.md | **Done** (PR #213) |
-| Black box task 4: topic mapping, step 1: the helper's `map` job | #203 | Nathan's Claude | new `helper/mapping.mjs` (+ `tests/helper/mapping.test.mjs`), the `map` route in `helper/app.mjs` and its tests in `tests/helper/helper.test.mjs`, a Layout line in CLAUDE.md, DESIGN section 1 | **In progress** (this PR). Next: background mapping through the queue (sealed), Haiku-only reads at upload, the app's side |
+| Black box task 4: topic mapping, steps 1-2: the helper's side | #203 | Nathan's Claude | new `helper/mapping.mjs` (+ `tests/helper/mapping.test.mjs`), the `map` route in `helper/app.mjs`, map work and quick reading in `helper/queue.mjs`, `mapRound` and quick reads in `helper/rounds.mjs`, `HELPER_DAILY_MAPS` in `helper/server.mjs`, their tests in `tests/helper/`, a Layout line in CLAUDE.md, DESIGN section 1 | **In progress** (this PR). Next (step 3): the app's side, once #202's store is in |
 | Rebuild: auto-update off for the Honed apps until task 13 (docs) | #214 | Nathan's Claude | the Update lines in `CLAUDE.md`, `docs/DESIGN.md` and this file | **Done** (this PR) |
 | UI design reference (`docs/design/`): the Tasks and Classes screens, colours, nav bar | #66 | Nathan's Claude | `docs/design/` | **Done** (this PR). The restyle follows in its own issues, in the README's order |
 | Design: read pictures at upload, and choose models by difficulty (reading and quizzes) | #151 | Nathan's Claude | `docs/DESIGN.md` ("Reading pictures and choosing models", a line of "Decisions so far") | **Done** (PR #152, Matt's OK). Built in its own issues, in the design's build order |
@@ -192,6 +192,12 @@ the "Test and publish" run on `main` to finish, then press Update.
   the app. v2 adds end-to-end encrypted sync.
 
 ## Log (newest first)
+
+- **Dec 12 (#203, step 2):** Mapping in the background: map work on the helper's queue (`kind: "map"`, text only, one
+  Sonnet round, asked once more, then retried next batch), sealed for the account, with its own daily limit (30,
+  `HELPER_DAILY_MAPS`) so a whole term doesn't use the day's reading pages. Reading work can be **quick**
+  (`reading: "quick"`, Haiku only, for uploads); a later full reading upgrades a Haiku-only page that needs Sonnet.
+  11 more tests; 6 deliberate breaks, all caught.
 
 - **Dec 12 (#203, step 1):** The helper's `map` job (`POST /ai/map`, `helper/mapping.mjs`): a class's files and its
   existing topics in, the next `TopicMapInput` out. Claude works with short keys (F1, T1, N1), never real ids; the

@@ -147,7 +147,11 @@ map it can check and save. **Incremental** adds and merges only (it doesn't see 
 split one); **full** may also rename, split and drop. An existing topic the reply leaves out stays where it was, so a
 forgetful reply never loses progress. A whole class goes in one request: each page's text is cut to an equal share of a
 300,000-character budget (200 to 1,500 characters a page), enough to tell topics apart. Mapping is one **Sonnet**
-request per upload (it decides lineage).
+request per upload (it decides lineage). With an account it runs in the background as **map work** on the helper's
+queue (`kind: "map"` on `POST /ai/work`), sealed like every background result, counted against its own daily limit
+(30 a person, `HELPER_DAILY_MAPS`) rather than pages; without one, the app asks `POST /ai/map` while it's open. The
+upload's picture pages are read first as **quick** reading work (`reading: "quick"`: Haiku only); a later full reading
+of the same page (near the frontier) asks Sonnet when Haiku's reading says it needs it.
 
 ### 2. Practice sets (AI, per topic)
 

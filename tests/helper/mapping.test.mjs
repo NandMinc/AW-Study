@@ -241,3 +241,41 @@ describe('a full re-map', () => {
     expect(ids.size).toBe(40);
   });
 });
+
+describe('the map round (background, through the queue)', async () => {
+  const { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } = await import('node:fs');
+  const { tmpdir } = await import('node:os');
+  const { join } = await import('node:path');
+  const { fileURLToPath } = await import('node:url');
+  const { runClaude } = await import('../../helper/claude.mjs');
+  const { mapRound } = await import('../../helper/rounds.mjs');
+  const FAKE = fileURLToPath(new URL('./fake-claude.mjs', import.meta.url));
+
+  function setup(replies) {
+    const dir = mkdtempSync(join(tmpdir(), 'honed-map-'));
+    writeFileSync(join(dir, 'replies.json'), JSON.stringify(replies));
+    const logs = [];
+    const round = mapRound({ people: [{ label: 'person2', token: 'tok' }], run: runClaude, timeoutMs: 10_000, command: [process.execPath, FAKE], extraEnv: { FAKE_DIR: dir }, log: (l) => logs.push(l) });
+    const calls = () => (existsSync(join(dir, 'calls.jsonl')) ? readFileSync(join(dir, 'calls.jsonl'), 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l)) : []);
+    return { round, calls, logs, done: () => rmSync(dir, { recursive: true, force: true }) };
+  }
+
+  it('asks Sonnet, gives the next map, and logs counts only', async () => {
+    const s = setup([{ result: reply({ topics: [{ key: 'T1' }, { key: 'T2' }, fresh('N1', 'F1', [1])] }) }]);
+    const out = await s.round.run({ map: incremental(), person: 'person2' });
+    expect(out.done).toBe(true);
+    expect(out.output.map.topics.map((t) => t.id).slice(0, 2)).toEqual(['t-acid', 't-buffer']);
+    const [call] = s.calls();
+    expect(call.argv[call.argv.indexOf('--model') + 1]).toBe('claude-sonnet-5-5');
+    expect(s.logs).toEqual([expect.objectContaining({ work: 'map topics', person: 'person2', mode: 'incremental' })]);
+    expect(JSON.stringify(s.logs)).not.toContain('Topic t-acid');
+    s.done();
+  });
+
+  it('asks once more for an unusable answer, then fails the round (the queue tries again later)', async () => {
+    const s = setup([{ result: 'no json' }, { result: reply({ topics: [] }) }]);
+    await expect(s.round.run({ map: incremental(), person: 'person2' })).rejects.toThrow(/couldn't be mapped/);
+    expect(s.calls()).toHaveLength(2);
+    s.done();
+  });
+});

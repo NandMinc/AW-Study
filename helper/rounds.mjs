@@ -9,6 +9,7 @@
 // person's cache, by keyed fingerprint). Pages without a picture have nothing to read.
 import { ClaudeError } from './claude.mjs';
 import { buildPrompt, JOBS, ReplyError, replyObject, systemPrompt } from './jobs.mjs';
+import { MAP_JOB } from './mapping.mjs';
 import { needsStrongerModel, parseReading, ReadingError, readingPrompt, READING_SYSTEM } from './reading.mjs';
 
 export const READING_MODELS = { first: 'claude-haiku-5-5', stronger: 'claude-sonnet-5-5' };
@@ -25,7 +26,8 @@ export const READING_MODELS = { first: 'claude-haiku-5-5', stronger: 'claude-son
 /**
  * Reads one page (its picture and text): Haiku, then Sonnet if Haiku found hard content or couldn't read a part.
  * The batch's reading round and the helper's `read` job (Explain or Ask on a page not read yet, #175) both use it.
- * Gives { reading, model }; throws if the page can't be read twice running.
+ * Gives { reading, model }; throws if the page can't be read twice running. `options.quick`: Haiku only, never Sonnet
+ * (reading at upload, #203: enough for the topic map; the hard pages get Sonnet near the frontier).
  */
 export async function readPage(page, token, person, options) {
   const log = options.log ?? (() => {});
@@ -53,7 +55,7 @@ export async function readPage(page, token, person, options) {
     throw new Error(`A page couldn't be read (${problem?.message}).`);
   }
   const first = await readOnce(READING_MODELS.first);
-  if (!needsStrongerModel(first)) return { reading: first, model: READING_MODELS.first };
+  if (options.quick || !needsStrongerModel(first)) return { reading: first, model: READING_MODELS.first };
   return { reading: await readOnce(READING_MODELS.stronger), model: READING_MODELS.stronger };
 }
 
@@ -62,20 +64,23 @@ export function readingRound(options) {
 
   return {
     name: 'read',
-    async run({ pages, carry, plan, person, cache }) {
+    async run({ pages, carry, plan, person, cache, reading: how = 'full' }) {
       const who = people.find((p) => p.label === person);
       if (!who) throw new Error('Nobody to run this as.');
+      const quick = how === 'quick';
       const readings = [];
       let readAny = false;
       for (const page of pages) {
         if (!page.image) continue;
         const cached = cache.get(`read:${page.fp}`);
-        if (cached) {
+        // A quick (Haiku) reading that needed Sonnet is read again when a full reading is asked for
+        const upgrade = cached && !quick && cached.model === READING_MODELS.first && needsStrongerModel(cached.reading);
+        if (cached && !upgrade) {
           readings.push({ page: page.page, fp: page.fp, ...cached });
           continue;
         }
         readAny = true;
-        const { reading, model } = await readPage(page, who.token, person, options);
+        const { reading, model } = await readPage(page, who.token, person, { ...options, quick });
         cache.set(`read:${page.fp}`, { reading, model });
         readings.push({ page: page.page, fp: page.fp, reading, model });
       }
@@ -240,4 +245,42 @@ export function questionRounds(options) {
   };
 
   return [questionsRound, rewritesRound];
+}
+
+// --- Mapping topics in the background (#203; DESIGN.md "The black box", section 1) ---
+//
+// One round: the map job (helper/mapping.mjs) on the class's text, asked once more if its answer isn't usable; a second
+// failure fails the round, and the queue tries again in the next batch. The result is the class's next TopicMapInput.
+
+export function mapRound(options) {
+  const { people, run, timeoutMs } = options;
+  const log = options.log ?? (() => {});
+  return {
+    name: 'map',
+    async run({ map, person }) {
+      const who = people.find((p) => p.label === person);
+      if (!who) throw new Error('Nobody to run this as.');
+      const prompt = MAP_JOB.prompt(map);
+      let problem;
+      for (let attempt = 1; attempt <= 2; attempt++) {
+        try {
+          const text = await run({
+            prompt,
+            system: systemPrompt(),
+            token: who.token,
+            model: MAP_JOB.model,
+            timeoutMs: Math.max(timeoutMs, MAP_JOB.timeoutMs),
+            command: options.command,
+            extraEnv: options.extraEnv,
+            onUsage: (u) => log({ work: 'map topics', person, model: MAP_JOB.model, mode: map.mode, ...u }),
+          });
+          return { done: true, output: { map: MAP_JOB.check(text, map) } };
+        } catch (err) {
+          if (!(err instanceof ClaudeError || err instanceof ReplyError)) throw err;
+          problem = err;
+        }
+      }
+      throw new Error(`The topics couldn't be mapped (${problem?.message}).`);
+    },
+  };
 }

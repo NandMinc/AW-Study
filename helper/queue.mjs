@@ -7,11 +7,17 @@
 // uses the pages, less `marginMs`), in which case it runs straight away. Starting a study session runs a job
 // now. A daily page limit per person spreads a big section over the next days, and wins over deadlines.
 //
+// Mapping a class into topics (#203) is a second kind of work: `kind: "map"`, text only (the page text and readings the
+// device already has, and the class's existing topics), one request, counted against its own daily limit rather than
+// pages. Reading work can ask for quick reads (`reading: "quick"`: Haiku only, as at upload; DESIGN "What drives the
+// background work").
+//
 // Everything is in memory (the helper has no disk): waiting pages are never written anywhere, a restart drops
 // them, and the device sends them again (it finds its job unknown). Results are sealed the moment a job is
 // done (./seal.mjs), so only the student's unlocked devices can open them; the device fetches and confirms
 // them, and they're deleted.
 import { InputError, JOBS } from './jobs.mjs';
+import { validateMap } from './mapping.mjs';
 import { sealResult } from './seal.mjs';
 
 export const QUEUE = {
@@ -48,11 +54,10 @@ export class WorkError extends Error {
   }
 }
 
-/** Checks a job as a device sends it (POST /ai/work); gives it with bytes decoded. Throws WorkError 400. */
-export function validateWork(body) {
+/** What every kind of work carries: who it's for, where its result is sealed, its deadline and the device's note. */
+function validateCommon(body) {
   const bad = (m) => new WorkError(400, m);
-  if (typeof body !== 'object' || body === null) throw bad('Send a JSON object.');
-  const { id, accountId, publicKey, neededBy, pages, note, questions } = body;
+  const { id, accountId, publicKey, neededBy, note } = body;
   if (typeof id !== 'string' || !ID.test(id)) throw bad('id: letters, digits, - and _ only, 1 to 64.');
   if (typeof accountId !== 'string' || !ID.test(accountId)) throw bad('accountId: letters, digits, - and _ only, 1 to 64.');
   if (typeof publicKey !== 'string' || !/^[\w-]{87}$/.test(publicKey)) throw bad('publicKey: a P-256 public key, base64url.');
@@ -61,6 +66,29 @@ export function validateWork(body) {
     if (typeof neededBy !== 'string' || Number.isNaN(Date.parse(neededBy))) throw bad('neededBy: a date and time, or null.');
     needed = Date.parse(neededBy);
   }
+  if (note !== undefined && note !== null && (typeof note !== 'string' || note.length > QUEUE.maxNote || !/^[\w-]*$/.test(note))) {
+    throw bad(`note: base64url, at most ${QUEUE.maxNote} characters.`);
+  }
+  return { id, accountId, publicKey: new Uint8Array(Buffer.from(publicKey, 'base64url')), neededBy: needed, note: note ?? null };
+}
+
+/** Checks a job as a device sends it (POST /ai/work); gives it with bytes decoded. Throws WorkError 400. */
+export function validateWork(body) {
+  const bad = (m) => new WorkError(400, m);
+  if (typeof body !== 'object' || body === null) throw bad('Send a JSON object.');
+  if (body.kind === 'map') {
+    const common = validateCommon(body);
+    try {
+      return { ...common, kind: 'map', pages: [], map: validateMap(body.map), reading: 'full', plan: null };
+    } catch (err) {
+      if (err instanceof InputError) throw bad(`map: ${err.message}`);
+      throw err;
+    }
+  }
+  if (body.kind !== undefined && body.kind !== 'pages') throw bad('kind: "pages" (the default) or "map".');
+  const common = validateCommon(body);
+  const { pages, questions } = body;
+  if (body.reading !== undefined && body.reading !== 'quick' && body.reading !== 'full') throw bad('reading: "quick" or "full".');
   if (!Array.isArray(pages) || pages.length === 0 || pages.length > QUEUE.maxPages) throw bad(`pages: 1 to ${QUEUE.maxPages}.`);
   const seen = new Set();
   const decoded = pages.map((p, i) => {
@@ -79,16 +107,11 @@ export function validateWork(body) {
     seen.add(p.page);
     return { page: p.page, fp: p.fp, text: p.text, image };
   });
-  if (note !== undefined && note !== null && (typeof note !== 'string' || note.length > QUEUE.maxNote || !/^[\w-]*$/.test(note))) {
-    throw bad(`note: base64url, at most ${QUEUE.maxNote} characters.`);
-  }
   return {
-    id,
-    accountId,
-    publicKey: new Uint8Array(Buffer.from(publicKey, 'base64url')),
-    neededBy: needed,
+    ...common,
+    kind: 'pages',
+    reading: body.reading ?? 'full',
     pages: decoded,
-    note: note ?? null,
     plan: questions === undefined || questions === null ? null : { questions: questionPlan(questions, decoded) },
   };
 }
@@ -129,6 +152,9 @@ const startOf = (day) => Date.parse(`${day}T00:00:00.000Z`);
  *   at the next tick instead of the next batch. After the last round the job's output is its carry. `plan` is the
  *   job's question plan ({ questions } or null).
  *   `cache` is a Map for this person that lasts across their jobs (pages already read, by keyed fingerprint).
+ *   A round also gets the job's `reading` ("quick" or "full") and, for map work, `map` (validateMap's input).
+ * @param {{ name: string, run: Function }[]} [options.mapRounds]  the rounds of map work (#203); without them it's refused
+ * @param {number} [options.dailyMaps]  map jobs per person per day (UTC), 30 by default
  * @param {number} options.delayMs   how long a batch takes to come round
  * @param {number} options.marginMs  how long before "needed by" a job must be done
  * @param {number} options.dailyPages  pages per person per day (UTC)
@@ -139,12 +165,16 @@ const startOf = (day) => Date.parse(`${day}T00:00:00.000Z`);
 export function createQueue(options) {
   const { rounds, delayMs, marginMs, dailyPages } = options;
   if (!rounds.length) throw new Error('A queue needs at least one round.');
+  const mapRounds = options.mapRounds ?? null;
+  const dailyMaps = options.dailyMaps ?? 30;
+  const roundsOf = (job) => (job.kind === 'map' ? mapRounds : rounds);
   const now = () => (options.now ?? (() => new Date()))().getTime();
   const log = options.log ?? (() => {});
   const seal = options.seal ?? sealResult;
   const jobs = new Map(); // `${person}/${id}` -> job
   const results = new Map(); // `${person}/${id}` -> { id, person, accountId, sealed, at }
   const usedPages = new Map(); // person -> Map(day -> pages)
+  const usedMaps = new Map(); // person -> Map(day -> map jobs)
   const caches = new Map(); // person -> Map
   let ticking = null;
 
@@ -163,7 +193,7 @@ export function createQueue(options) {
     return {
       id: job.id,
       state: job.state,
-      round: job.state === 'waiting' || job.state === 'running' ? rounds[job.round].name : null,
+      round: job.state === 'waiting' || job.state === 'running' ? roundsOf(job)[job.round].name : null,
       readyAt: job.state === 'waiting' ? new Date(job.readyAt).toISOString() : null,
       neededBy: job.neededBy === null ? null : new Date(job.neededBy).toISOString(),
       day: job.day,
@@ -176,6 +206,7 @@ export function createQueue(options) {
   function submit(person, work) {
     const existing = jobs.get(key(person, work.id));
     if (existing) return status(existing);
+    if (work.kind === 'map') return submitMap(person, work);
     const n = work.pages.length;
     if (n > dailyPages) throw new WorkError(413, `At most ${dailyPages} pages a day: split this section.`);
     const bytes = work.pages.reduce((s, p) => s + (p.image?.length ?? 0) + p.text.length, 0);
@@ -191,6 +222,24 @@ export function createQueue(options) {
     job.readyAt = nextReadyAt(job, t);
     jobs.set(key(person, work.id), job);
     log({ work: 'added', person, pages: n, day, readyInMs: job.readyAt - t });
+    return status(job);
+  }
+
+  /** Map work (#203): no pictures, one request; counted against the daily map limit, on the first day with room. */
+  function submitMap(person, work) {
+    if (!mapRounds) throw new WorkError(501, 'Mapping topics in the background isn’t switched on yet.');
+    const bytes = work.map.files.reduce((s, f) => s + f.pages.reduce((n, p) => n + p.text.length, 0), 0);
+    if (queuedBytes() + bytes > QUEUE.maxQueuedBytes) throw new WorkError(503, 'The AI helper is full right now. Try again later.');
+    const used = usedMaps.get(person) ?? new Map();
+    usedMaps.set(person, used);
+    const t = now();
+    let day = dayOf(t);
+    while ((used.get(day) ?? 0) + 1 > dailyMaps) day = dayOf(startOf(day) + DAY_MS);
+    used.set(day, (used.get(day) ?? 0) + 1);
+    const job = { ...work, person, day, bytes, submittedAt: t, state: 'waiting', round: 0, carry: undefined, attempts: 0, error: null, readyAt: 0 };
+    job.readyAt = nextReadyAt(job, t);
+    jobs.set(key(person, work.id), job);
+    log({ work: 'added', kind: 'map', person, files: work.map.files.length, day, readyInMs: job.readyAt - t });
     return status(job);
   }
 
@@ -222,12 +271,13 @@ export function createQueue(options) {
 
   async function runRound(job) {
     job.state = 'running';
-    const round = rounds[job.round];
+    const list = roundsOf(job);
+    const round = list[job.round];
     const cache = caches.get(job.person) ?? new Map();
     caches.set(job.person, cache);
     let r;
     try {
-      r = await round.run({ jobId: job.id, pages: job.pages, carry: job.carry, plan: job.plan ?? null, neededBy: job.neededBy, person: job.person, cache });
+      r = await round.run({ jobId: job.id, pages: job.pages, carry: job.carry, plan: job.plan ?? null, neededBy: job.neededBy, person: job.person, cache, reading: job.reading ?? 'full', map: job.map ?? null });
     } catch (err) {
       job.attempts += 1;
       log({ work: 'round failed', person: job.person, round: round.name, attempt: job.attempts, error: err instanceof Error ? err.name : 'unknown' });
@@ -235,6 +285,7 @@ export function createQueue(options) {
         job.state = 'failed';
         job.error = `The ${round.name} round failed ${job.attempts} times.`;
         job.pages = null;
+        job.map = null;
       } else {
         job.state = 'waiting';
         job.readyAt = nextReadyAt(job, now());
@@ -242,13 +293,14 @@ export function createQueue(options) {
       return;
     }
     job.attempts = 0;
-    if (r?.done || job.round === rounds.length - 1) {
+    if (r?.done || job.round === list.length - 1) {
       // The device's note comes back beside the work, inside the sealed result: which deck and pages it was
       const output = { note: job.note ?? null, result: (r?.done ? r.output : r?.carry) ?? null };
       const sealed = await seal(job.publicKey, job.accountId, job.id, new TextEncoder().encode(JSON.stringify(output)));
       results.set(key(job.person, job.id), { id: job.id, person: job.person, accountId: job.accountId, sealed, at: now() });
       job.state = 'done';
       job.pages = null; // the pictures aren't needed any more
+      job.map = null;
       job.carry = undefined;
       log({ work: 'done', person: job.person, rounds: job.round + 1 });
       return;
@@ -270,7 +322,7 @@ export function createQueue(options) {
         const t = now();
         for (const [k, job] of jobs) if (t - job.submittedAt > QUEUE.keepJobsMs) jobs.delete(k);
         for (const [k, r] of results) if (t - r.at > QUEUE.keepResultsMs) results.delete(k);
-        for (const used of usedPages.values()) for (const day of used.keys()) if (startOf(day) < t - 2 * DAY_MS) used.delete(day);
+        for (const used of [...usedPages.values(), ...usedMaps.values()]) for (const day of used.keys()) if (startOf(day) < t - 2 * DAY_MS) used.delete(day);
         // Oldest deadline first, then oldest job
         const due = [...jobs.values()]
           .filter((j) => j.state === 'waiting' && j.readyAt <= now())
