@@ -1,4 +1,5 @@
 // Helpers for the store's tests (not used by the app, so not in the build).
+import type { FilePage } from '../types/box';
 import { newDataKey, newRecoveryKey, wrapWithPassphrase, wrapWithRecoveryKey } from '../lib/crypto';
 import type { Keyring } from '../types/crypto';
 
@@ -38,4 +39,14 @@ export function fakePdf(text = 'slides', size = 1_000): Uint8Array {
     globalThis.crypto.getRandomValues(data.subarray(i, Math.min(i + 65_536, data.length)));
   }
   return data;
+}
+
+/** Pages for a test file (#202): numbered from 1, each with text, a sort and fingerprints, as the device would give them. */
+export function testPages(count: number, text = (n: number) => `Page ${n} text`): FilePage[] {
+  return Array.from({ length: count }, (_, i) => ({
+    page: i + 1,
+    text: text(i + 1),
+    sort: 'text' as const,
+    fingerprint: { text: `t${i + 1}`, look: `l${i + 1}` },
+  }));
 }

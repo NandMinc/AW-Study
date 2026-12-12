@@ -1,10 +1,9 @@
 // Checking the AI's answers on the device before anything uses them (CLAUDE.md: four options, one
 // right answer among them, a slide number). The helper checks too; this is the app not trusting
 // anything it didn't make itself.
-import type { StyleGuideContent } from '../types/style';
 import { AiError, type Grade, type MadeQuestion, type McQuestion, type QuestionMix, type WrittenQuestion } from './backend';
 
-/** Points a banked short question's full answer makes (src/types/quiz.ts ShortQuestion; the helper's LIMITS.shortPoints). */
+/** Points a banked short question's full answer makes (src/types/box.ts ShortQuestion; the helper's LIMITS.shortPoints). */
 const SHORT_POINTS = 3;
 
 const unusable = (why: string) => new AiError('unavailable', `The AI’s answer wasn’t usable (${why}).`);
@@ -108,15 +107,3 @@ export function checkGradeMany(reply: unknown, outOf: readonly number[]): Grade[
   return list.map((m, i) => checkGrade(m, outOf[i]!));
 }
 
-/** An exam style guide (#121): what the exam tests, three level descriptions, and the short-answer share. */
-export function checkStyle(reply: unknown): StyleGuideContent {
-  const r = reply as { tests?: unknown; levels?: unknown; shortShare?: unknown } | null;
-  const tests = text(r?.tests, 3_000);
-  if (!tests) throw unusable('no description of the exam');
-  if (!Array.isArray(r?.levels) || r.levels.length !== 3) throw unusable('not three levels');
-  const levels = r.levels.map((l) => text(l, 600));
-  if (levels.some((l) => l === null)) throw unusable('an empty level');
-  const share = r.shortShare;
-  if (typeof share !== 'number' || !(share >= 0 && share <= 1)) throw unusable('a short-answer share outside 0 to 1');
-  return { tests, levels: levels as StyleGuideContent['levels'], shortShare: share };
-}

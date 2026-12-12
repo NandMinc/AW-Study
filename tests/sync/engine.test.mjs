@@ -10,14 +10,12 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { createSync } from '../../sync/app.mjs';
 import { openDb } from '../../sync/db.mjs';
 import { openStudyStore } from '../../src/db/store';
-import { fakePdf, newDataKey, testKeyring } from '../../src/db/test-helpers';
+import { fakePdf, newDataKey, testKeyring, testPages } from '../../src/db/test-helpers';
 import { wrapWithPassphrase } from '../../src/lib/crypto';
 import { fetchAccountKeyring, fetchSealedFile, joinWithKey, startSync, stopSync, syncOnce } from '../../src/sync/engine';
 
 const ORIGIN = 'http://honed.test';
-const meeting = [{ day: 1, start: '10:30', minutes: 50 }];
-const course = (name) => ({ name, meetings: meeting, termStart: null, termEnd: null });
-const TODAY = '2026-11-20';
+const course = (name) => ({ name });
 
 let db;
 let filesDir;
@@ -67,14 +65,14 @@ async function device(key) {
   return { store, key: k };
 }
 
-const names = async (store) => (await store.listCourses(TODAY)).map((c) => c.name).sort();
+const names = async (store) => (await store.listCourses()).map((c) => c.name).sort();
 
 describe('two devices of one account', () => {
   it('the first device sends its state; a second device joins with the key and gets it all; edits go both ways', async () => {
     const pc = await device();
     await pc.store.createCourse(course('Biology'));
-    const bio = (await pc.store.listCourses(TODAY))[0];
-    await pc.store.addExam({ courseId: bio.id, title: 'Midterm', kind: 'midterm', date: '2026-12-01', lectureIds: null });
+    const bio = (await pc.store.listCourses())[0];
+    await pc.store.addFile({ courseId: bio.id, title: 'Week 1', fileName: 'w1.pdf', data: fakePdf('w1'), pages: testPages(1) });
     const pcFetch = signedIn('nathan@example.com');
     expect(await startSync(pc.store, 'nathan@example.com', pcFetch)).toEqual({ started: true });
     const account = await fetchAccountKeyring(pcFetch);
@@ -89,7 +87,7 @@ describe('two devices of one account', () => {
     // It unlocks the account's keyring (here: with the key itself) and joins: its own data is replaced
     await joinWithKey(phone.store, 'nathan@example.com', found.account, pc.key, phoneFetch);
     expect(await names(phone.store)).toEqual(['Biology']);
-    expect(await phone.store.listExams(bio.id)).toHaveLength(1);
+    expect(await phone.store.listFiles(bio.id)).toHaveLength(1);
 
     // Edits both ways
     await phone.store.createCourse(course('Chemistry'));
@@ -177,17 +175,18 @@ describe('two devices of one account', () => {
   });
 });
 
-describe('slide files (#108)', () => {
-  it('a deck added on the PC opens on the phone: fetched sealed when opened, the same bytes, never sent back', async () => {
+describe('files (#108)', () => {
+  it('a file added on the PC opens on the phone: fetched sealed when opened, the same bytes, never sent back', async () => {
     const pc = await device();
     const bio = await pc.store.createCourse(course('Biology'));
     const pdf = fakePdf('PDF-MARKER-123');
-    const deck = await pc.store.addSlideDeck({ courseId: bio.id, title: 'Week 1', fileName: 'w1.pdf', data: pdf, pageTexts: ['page one PAGE-MARKER', 'page two'] });
+    const pages = testPages(2, (n) => (n === 1 ? 'page one PAGE-MARKER' : 'page two'));
+    const file = await pc.store.addFile({ courseId: bio.id, title: 'Week 1', fileName: 'w1.pdf', data: pdf, pages });
     const pcFetch = signedIn('nathan@example.com');
-    await startSync(pc.store, 'nathan@example.com', pcFetch); // its first round sends the deck's files too
+    await startSync(pc.store, 'nathan@example.com', pcFetch); // its first round sends the file's bytes too
     expect(db.prepare('SELECT deck_id, kind FROM files ORDER BY kind').all()).toEqual([
-      { deck_id: deck.id, kind: 'pages' },
-      { deck_id: deck.id, kind: 'pdf' },
+      { deck_id: file.id, kind: 'pages' },
+      { deck_id: file.id, kind: 'pdf' },
     ]);
     expect(await pc.store.filesToUpload()).toEqual([]);
 
@@ -196,15 +195,15 @@ describe('slide files (#108)', () => {
     const found = await startSync(phone.store, 'nathan@example.com', phoneFetch);
     await joinWithKey(phone.store, 'nathan@example.com', found.account, pc.key, phoneFetch);
     // Without a source (as before the runner starts) it says how to get them
-    await expect(phone.store.getSlideDeckFile(deck.id)).rejects.toThrow(/Turn on sync/);
+    await expect(phone.store.getFileData(file.id)).rejects.toThrow(/Turn on sync/);
     let fetched = 0;
     phone.store.setFileSource((id, kind) => (fetched++, fetchSealedFile(phone.store, id, kind, phoneFetch)));
-    expect(await phone.store.getSlideDeckFile(deck.id)).toEqual(pdf);
-    expect(await phone.store.getSlideDeckPages(deck.id)).toEqual(['page one PAGE-MARKER', 'page two']);
+    expect(await phone.store.getFileData(file.id)).toEqual(pdf);
+    expect(await phone.store.getFilePages(file.id)).toEqual(pages);
     // Kept: the second open doesn't fetch again
-    await phone.store.getSlideDeckFile(deck.id);
+    await phone.store.getFileData(file.id);
     expect(fetched).toBe(2);
-    // Fetched decks aren't sent back up
+    // Fetched files aren't sent back up
     expect(await phone.store.filesToUpload()).toEqual([]);
 
     // What the server keeps is sealed
@@ -216,7 +215,7 @@ describe('slide files (#108)', () => {
     }
   });
 
-  it('a deck not uploaded yet says so; a deck deleted on one device leaves the server', async () => {
+  it('a file not uploaded yet says so; a file deleted on one device leaves the server', async () => {
     const pc = await device();
     const pcFetch = signedIn('nathan@example.com');
     await startSync(pc.store, 'nathan@example.com', pcFetch);
@@ -226,9 +225,9 @@ describe('slide files (#108)', () => {
     await joinWithKey(phone.store, 'nathan@example.com', found.account, pc.key, phoneFetch);
     phone.store.setFileSource((id, kind) => fetchSealedFile(phone.store, id, kind, phoneFetch));
 
-    // The PC adds a deck; its records reach the phone before its files (sent without the upload step)
+    // The PC adds a file; its records reach the phone before its files (sent without the upload step)
     const art = await pc.store.createCourse(course('Art'));
-    const deck = await pc.store.addSlideDeck({ courseId: art.id, title: 'Colour', fileName: 'c.pdf', data: fakePdf('c'), pageTexts: ['c'] });
+    const file = await pc.store.addFile({ courseId: art.id, title: 'Colour', fileName: 'c.pdf', data: fakePdf('c'), pages: testPages(1) });
     const before = (await pc.store.getSyncState()).pushedSeq;
     const own = await pc.store.ownChangesSince(before);
     await pcFetch('/api/changes', {
@@ -239,21 +238,21 @@ describe('slide files (#108)', () => {
       }),
     });
     await syncOnce(phone.store, phoneFetch);
-    await expect(phone.store.getSlideDeckFile(deck.id)).rejects.toThrow(/haven’t reached the server yet/);
+    await expect(phone.store.getFileData(file.id)).rejects.toThrow(/hasn’t reached the server yet/);
     // The PC's next round sends them; now they open
     await syncOnce(pc.store, pcFetch);
-    expect(await phone.store.getSlideDeckFile(deck.id)).toBeInstanceOf(Uint8Array);
+    expect(await phone.store.getFileData(file.id)).toBeInstanceOf(Uint8Array);
 
     // Deleted on the phone: gone from the server too
-    await phone.store.deleteSlideDeck(deck.id);
+    await phone.store.deleteFile(file.id);
     await syncOnce(phone.store, phoneFetch);
-    expect(db.prepare('SELECT COUNT(*) AS n FROM files WHERE deck_id = ?').get(deck.id).n).toBe(0);
+    expect(db.prepare('SELECT COUNT(*) AS n FROM files WHERE deck_id = ?').get(file.id).n).toBe(0);
   });
 
   it('a file sealed with another key is refused, not kept', async () => {
     const pc = await device();
     const bio = await pc.store.createCourse(course('Biology'));
-    const deck = await pc.store.addSlideDeck({ courseId: bio.id, title: 'W', fileName: 'w.pdf', data: fakePdf('w'), pageTexts: ['w'] });
+    const file = await pc.store.addFile({ courseId: bio.id, title: 'W', fileName: 'w.pdf', data: fakePdf('w'), pages: testPages(1) });
     const pcFetch = signedIn('nathan@example.com');
     await startSync(pc.store, 'nathan@example.com', pcFetch);
     const phone = await device();
@@ -262,11 +261,11 @@ describe('slide files (#108)', () => {
     await joinWithKey(phone.store, 'nathan@example.com', found.account, pc.key, phoneFetch);
     // Someone swaps the file on the server for one sealed by a stranger's key
     const stranger = await device();
-    const other = await stranger.store.addSlideDeck({ courseId: (await stranger.store.createCourse(course('X'))).id, title: 'X', fileName: 'x.pdf', data: fakePdf('x'), pageTexts: ['x'] });
-    const swapped = await stranger.store.sealedDeckFiles(other.id);
+    const other = await stranger.store.addFile({ courseId: (await stranger.store.createCourse(course('X'))).id, title: 'X', fileName: 'x.pdf', data: fakePdf('x'), pages: testPages(1) });
+    const swapped = await stranger.store.sealedFiles(other.id);
     phone.store.setFileSource(async () => swapped.pdf);
-    await expect(phone.store.getSlideDeckFile(deck.id)).rejects.toThrow(/can’t be opened/);
+    await expect(phone.store.getFileData(file.id)).rejects.toThrow(/can’t be opened/);
     phone.store.setFileSource(null);
-    await expect(phone.store.getSlideDeckFile(deck.id)).rejects.toThrow(/Turn on sync/); // nothing was kept
+    await expect(phone.store.getFileData(file.id)).rejects.toThrow(/Turn on sync/); // nothing was kept
   });
 });

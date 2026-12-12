@@ -91,7 +91,7 @@ test('turn it on in Settings, then Lock: Unlock with Google signs in again if ne
   await page.getByRole('button', { name: 'Unlock with Google' }).click();
   await expect(unlocked(page)).toBeVisible();
   expect(server.signIns).toBe(1);
-  await expect(page).toHaveURL(/#\/$/); // back on Tasks, not on the return address
+  await expect(page).toHaveURL(/#\/$/); // back on the home page, not on the return address
   await navBar(page).getByRole('link', { name: 'Classes' }).click();
   await expect(page.getByText('Geology')).toBeVisible();
 

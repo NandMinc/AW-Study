@@ -23,9 +23,9 @@ export async function makeBackup(store: BackupStore, now: Date): Promise<{ text:
 }
 
 /** Stores left out of a backup's summary (they aren't things a person counts). */
-const HIDDEN_FROM_COUNTS = new Set(['changes', 'deckFiles', 'deckPages', 'settings', 'materialFiles', 'materialPages', 'examStyles']);
+const HIDDEN_FROM_COUNTS = new Set(['changes', 'fileData', 'filePages', 'pageReadings', 'topicMaps', 'usage']);
 /** Store names in people's words, for describeCounts. */
-const COUNT_NAMES: Record<string, string> = { courses: 'classes', slideDecks: 'slide decks', quizAttempts: 'quizzes', studySessions: 'study sessions', materials: 'class documents' };
+const COUNT_NAMES: Record<string, string> = { courses: 'classes', files: 'files', questions: 'practice questions', attempts: 'quizzes' };
 
 /**
  * Checks that `dataKey` opens every record in the backup (each with its own additional data, so a

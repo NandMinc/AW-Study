@@ -4,11 +4,13 @@
 //
 // Bytes (IVs, ciphertexts, wrapped keys, salts) are Uint8Array in the database. JSON has no bytes,
 // so each one is written as {"$bytes": "<base64url>"} and read back into a Uint8Array.
+import { APP_NAME } from '../brand';
 import type { SealedSnapshot } from '../db/store';
 import type { EncryptedRecord } from '../types/crypto';
 
 export const BACKUP_FORMAT = 'honed-backup';
-export const BACKUP_VERSION = 1;
+/** 2 since the black box rebuild (#202): its records are new, and version 1's (the prototype's) can't be restored. */
+export const BACKUP_VERSION = 2;
 export const BACKUP_EXTENSION = '.honed';
 
 export interface Backup {
@@ -19,6 +21,7 @@ export interface Backup {
 export type BackupErrorCode =
   | 'not-a-backup' // not JSON, or not ours
   | 'too-new' // made by a newer version of the format
+  | 'too-old' // made before the black box rebuild (version 1): its records aren't the app's any more
   | 'damaged'; // ours, but something is missing or won't decrypt
 
 export class BackupError extends Error {
@@ -50,6 +53,9 @@ export function decodeBackup(text: string): Backup {
   if (!isObject(file) || file.format !== BACKUP_FORMAT) throw new BackupError('not-a-backup', 'That file isn’t a backup.');
   if (typeof file.v !== 'number' || file.v > BACKUP_VERSION) {
     throw new BackupError('too-new', 'That backup was made by a newer version. Update the app first.');
+  }
+  if (file.v < BACKUP_VERSION) {
+    throw new BackupError('too-old', `This backup is from an earlier version of ${APP_NAME} and can’t be restored.`);
   }
   const damaged = (what: string) => new BackupError('damaged', `That backup is damaged (${what}).`);
   if (typeof file.createdAt !== 'string' || Number.isNaN(Date.parse(file.createdAt))) throw damaged('date');

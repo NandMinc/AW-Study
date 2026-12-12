@@ -5,8 +5,7 @@ import 'fake-indexeddb/auto';
 import { afterEach, describe, expect, it } from 'vitest';
 import { openStudyStore, type StudyStore } from './store';
 import { later } from './sync';
-import type { Meeting } from '../types/lecture';
-import { fakePdf, newDataKey, testKeyring } from './test-helpers';
+import { fakePdf, newDataKey, testKeyring, testPages } from './test-helpers';
 
 let counter = 0;
 const opened: StudyStore[] = [];
@@ -43,41 +42,40 @@ async function send(from: StudyStore, to: StudyStore, after = 0) {
   return { seq: await from.latestSeq(), applied, sent: own.length };
 }
 
-const meeting: Meeting[] = [{ day: 1, start: '10:30', minutes: 50 }];
 
 describe('sync between two devices of an account', () => {
   it('a class made on A appears on B; B’s rename comes back to A; nothing goes back where it came from', async () => {
     const { a, b, clockB } = await pair();
-    const course = await a.createCourse({ name: 'Biology', meetings: meeting, termStart: null, termEnd: null });
+    const course = await a.createCourse({ name: 'Biology' });
     const first = await send(a, b);
     expect(first.applied).toBe(1);
-    expect((await b.listCourses('2026-11-20')).map((c) => c.name)).toEqual(['Biology']);
+    expect((await b.listCourses()).map((c) => c.name)).toEqual(['Biology']);
 
     clockB.now = new Date('2026-11-20T18:05:00Z');
-    await b.updateCourse(course.id, { name: 'Biology 110', meetings: meeting, termStart: null, termEnd: null });
+    await b.renameCourse(course.id, 'Biology 110');
     // B's own changes don't include what it applied from A
     expect((await b.ownChangesSince(0)).map((c) => c.op + ' ' + c.entity)).toEqual(['put course']);
     await send(b, a);
-    expect((await a.listCourses('2026-11-20')).map((c) => c.name)).toEqual(['Biology 110']);
+    expect((await a.listCourses()).map((c) => c.name)).toEqual(['Biology 110']);
     // A's own changes still only its first one
     expect(await a.ownChangesSince(first.seq)).toEqual([]);
   });
 
   it('the later change wins, whichever arrives first; the device id breaks a tie', async () => {
     const { a, b, clockA, clockB } = await pair();
-    const course = await a.createCourse({ name: 'Physics', meetings: meeting, termStart: null, termEnd: null });
+    const course = await a.createCourse({ name: 'Physics' });
     const sent = await send(a, b);
     // Both rename while apart: B later
     clockA.now = new Date('2026-11-20T19:00:00Z');
-    await a.updateCourse(course.id, { name: 'Physics (A)', meetings: meeting, termStart: null, termEnd: null });
+    await a.renameCourse(course.id, 'Physics (A)');
     clockB.now = new Date('2026-11-20T19:10:00Z');
-    await b.updateCourse(course.id, { name: 'Physics (B)', meetings: meeting, termStart: null, termEnd: null });
+    await b.renameCourse(course.id, 'Physics (B)');
     // A hears from B: B's is later, it wins on A
     await send(b, a);
-    expect((await a.listCourses('2026-11-20'))[0]!.name).toBe('Physics (B)');
+    expect((await a.listCourses())[0]!.name).toBe('Physics (B)');
     // B hears from A's older rename: B keeps its own
     await send(a, b, sent.seq);
-    expect((await b.listCourses('2026-11-20'))[0]!.name).toBe('Physics (B)');
+    expect((await b.listCourses())[0]!.name).toBe('Physics (B)');
 
     expect(later({ at: '2026-11-20T19:00:00.000Z', deviceId: 'b' }, { at: '2026-11-20T19:00:00.000Z', deviceId: 'a' })).toBe(true);
     expect(later({ at: '2026-11-20T19:00:00.000Z', deviceId: 'a' }, { at: '2026-11-20T19:00:00.000Z', deviceId: 'b' })).toBe(false);
@@ -85,21 +83,21 @@ describe('sync between two devices of an account', () => {
 
   it('a delete stays deleted: an older edit arriving later doesn’t bring the record back', async () => {
     const { a, b, clockA, clockB } = await pair();
-    const course = await a.createCourse({ name: 'History', meetings: meeting, termStart: null, termEnd: null });
+    const course = await a.createCourse({ name: 'History' });
     const sent = await send(a, b);
     clockA.now = new Date('2026-11-20T19:00:00Z');
-    await a.updateCourse(course.id, { name: 'History 2', meetings: meeting, termStart: null, termEnd: null }); // older
+    await a.renameCourse(course.id, 'History 2'); // older
     clockB.now = new Date('2026-11-20T19:30:00Z');
     await b.deleteCourse(course.id); // newer
     await send(a, b, sent.seq);
-    expect(await b.listCourses('2026-11-20')).toEqual([]);
+    expect(await b.listCourses()).toEqual([]);
     await send(b, a);
-    expect(await a.listCourses('2026-11-20')).toEqual([]);
+    expect(await a.listCourses()).toEqual([]);
   });
 
   it('a change arriving twice is applied once', async () => {
     const { a, b } = await pair();
-    await a.createCourse({ name: 'Art', meetings: meeting, termStart: null, termEnd: null });
+    await a.createCourse({ name: 'Art' });
     expect((await send(a, b)).applied).toBe(1);
     expect((await send(a, b)).applied).toBe(0);
     const logged = await b.changesSince(0);
@@ -108,7 +106,7 @@ describe('sync between two devices of an account', () => {
 
   it('refuses a change whose hints disagree with what’s sealed, or that another key sealed', async () => {
     const { a, b } = await pair();
-    await a.createCourse({ name: 'Maths', meetings: meeting, termStart: null, termEnd: null });
+    await a.createCourse({ name: 'Maths' });
     const [wire] = await a.sealForSync(await a.ownChangesSince(0));
     await expect(b.openFromSync([{ ...wire!, op: 'delete' }])).rejects.toMatchObject({ code: 'invalid' });
     await expect(b.openFromSync([{ ...wire!, entityId: 'someone-else' }])).rejects.toMatchObject({ code: 'invalid' });
@@ -122,95 +120,89 @@ describe('sync between two devices of an account', () => {
 
   it('after applying a change from the future, this device’s next change is later still', async () => {
     const { a, b, clockA, clockB } = await pair();
-    const course = await a.createCourse({ name: 'Music', meetings: meeting, termStart: null, termEnd: null });
+    const course = await a.createCourse({ name: 'Music' });
     await send(a, b);
     clockA.now = new Date('2026-11-20T20:00:00Z'); // A's clock runs ahead
-    await a.updateCourse(course.id, { name: 'Music (A)', meetings: meeting, termStart: null, termEnd: null });
+    await a.renameCourse(course.id, 'Music (A)');
     const sent = await send(a, b);
     expect(sent.applied).toBe(1); // the rename (the first change was already there)
     clockB.now = new Date('2026-11-20T19:00:00Z'); // B's clock is behind, but B edits after seeing A's edit
-    await b.updateCourse(course.id, { name: 'Music (B, later)', meetings: meeting, termStart: null, termEnd: null });
+    await b.renameCourse(course.id, 'Music (B, later)');
     const bOwn = await b.ownChangesSince(0);
     expect(bOwn.at(-1)!.at > '2026-11-20T20:00:00.000Z').toBe(true);
     await send(b, a);
-    expect((await a.listCourses('2026-11-20'))[0]!.name).toBe('Music (B, later)');
+    expect((await a.listCourses())[0]!.name).toBe('Music (B, later)');
   });
 
-  it('a deck arrives without its PDF (and says so); deleted elsewhere, its PDF goes too', async () => {
+  it('a file arrives without its PDF or pages (and says so); deleted elsewhere, they go too', async () => {
     const { a, b } = await pair();
-    const course = await a.createCourse({ name: 'Physics', meetings: meeting, termStart: null, termEnd: null });
-    const deck = await a.addSlideDeck({ courseId: course.id, title: 'Week 1', fileName: 'w1.pdf', data: fakePdf('w1'), pageTexts: ['one'] });
+    const course = await a.createCourse({ name: 'Physics' });
+    const file = await a.addFile({ courseId: course.id, title: 'Week 1', fileName: 'w1.pdf', data: fakePdf('w1'), pages: testPages(1) });
+    expect(await a.filesToUpload()).toEqual([file.id]);
+    expect((await a.sealedFiles(file.id))?.pages).not.toBeNull(); // sealed as stored, ready to send
     await send(a, b);
-    expect((await b.listSlideDecks(course.id)).map((d) => d.title)).toEqual(['Week 1']);
-    await expect(b.getSlideDeckFile(deck.id)).rejects.toThrow(/added on another device/);
-    await expect(b.getSlideDeckPages(deck.id)).rejects.toThrow(/added on another device/);
+    expect((await b.listFiles(course.id)).map((f) => f.title)).toEqual(['Week 1']);
+    await expect(b.getFileData(file.id)).rejects.toThrow(/added on another device/);
+    await expect(b.getFilePages(file.id)).rejects.toThrow(/added on another device/);
 
     const before = await b.latestSeq();
-    await b.deleteSlideDeck(deck.id);
+    await b.deleteFile(file.id);
     await send(b, a, before);
-    expect(await a.listSlideDecks(course.id)).toEqual([]);
-    await expect(a.getSlideDeckFile(deck.id)).rejects.toThrow(/no longer exists/);
+    expect(await a.listFiles(course.id)).toEqual([]);
+    await expect(a.getFileData(file.id)).rejects.toThrow(/no longer exists/);
+    await expect(a.getFilePages(file.id)).rejects.toThrow(/no longer exists/);
+    expect(await a.filesToUpload()).toEqual([]);
   });
 
   it('two edits of one record in the same millisecond reach the other device in order (#120)', async () => {
     const { a, b } = await pair(); // both clocks stand still
-    const course = await a.createCourse({ name: 'One', meetings: meeting, termStart: null, termEnd: null });
-    await a.updateCourse(course.id, { name: 'Two', meetings: meeting, termStart: null, termEnd: null });
-    await a.updateCourse(course.id, { name: 'Three', meetings: meeting, termStart: null, termEnd: null });
+    const course = await a.createCourse({ name: 'One' });
+    await a.renameCourse(course.id, 'Two');
+    await a.renameCourse(course.id, 'Three');
     await send(a, b);
     expect((await b.getCourse(course.id))!.name).toBe('Three');
   });
 
-  it('a class’s exam style and the class itself are separate records: neither’s change hides the other’s (#120)', async () => {
+  it('a class’s topic map and the class itself are separate records: neither’s change hides the other’s (#120)', async () => {
     const { a, b, clockA, clockB } = await pair();
-    const course = await a.createCourse({ name: 'History', meetings: meeting, termStart: null, termEnd: null });
+    const course = await a.createCourse({ name: 'History' });
+    const file = await a.addFile({ courseId: course.id, title: 'W1', fileName: 'w1.pdf', data: fakePdf(), pages: testPages(2) });
     await send(a, b);
-    // A writes the notes; a moment later B renames the class; then each hears from the other
+    // A maps the class; a moment later B renames it; then each hears from the other
     clockA.now = new Date('2026-11-20T18:01:00Z');
     const beforeA = await a.latestSeq();
-    await a.setStyleNotes(course.id, 'Two essays.');
+    await a.saveTopicMap(course.id, { mode: 'full', topics: [{ id: 't1', name: 'Causes', summary: 'Why it began.', position: 0, positionHint: '', difficulty: 0.4, sources: [{ fileId: file.id, page: 1 }], mergedFrom: [], splitFrom: null }], retired: [], fileIds: [file.id] });
     clockB.now = new Date('2026-11-20T18:02:00Z');
     const beforeB = await b.latestSeq();
-    await b.updateCourse(course.id, { name: 'History 2', meetings: meeting, termStart: null, termEnd: null });
+    await b.renameCourse(course.id, 'History 2');
     await send(b, a, beforeB);
     await send(a, b, beforeA);
     for (const d of [a, b]) {
       expect((await d.getCourse(course.id))!.name).toBe('History 2');
-      expect((await d.getExamStyle(course.id)).notes).toBe('Two essays.');
+      expect((await d.getTopicMap(course.id))!.topics.map((t) => t.name)).toEqual(['Causes']);
     }
   });
 
-  it('a class’s materials and exam style sync like decks (#120): records go, files wait, deletes take files', async () => {
+  it('a class’s topic map, questions and attempts reach the other device as they are', async () => {
     const { a, b } = await pair();
-    const course = await a.createCourse({ name: 'History', meetings: meeting, termStart: null, termEnd: null });
-    const material = await a.addMaterial({ courseId: course.id, title: 'Outline', fileName: 'o.pdf', kind: 'outline', type: 'application/pdf', data: fakePdf('o'), pageTexts: ['one'] });
-    await a.setStyleNotes(course.id, 'Two essays.');
-    await a.saveMadeGuide(course.id, { tests: 'Essays on causes.', levels: ['Who?', 'Why then?', 'Explain why.'], shortShare: 0.8 }, { lectureIds: [], materialIds: [material.id], notesAt: null });
-    // Its file is one of the files to upload, sealed as it's stored
-    expect(await a.filesToUpload()).toContain(material.id);
-    expect((await a.sealedDeckFiles(material.id))?.pages).not.toBeNull();
-
+    const course = await a.createCourse({ name: 'Chemistry' });
+    const file = await a.addFile({ courseId: course.id, title: 'W1', fileName: 'w1.pdf', data: fakePdf(), pages: testPages(1) });
+    await a.saveTopicMap(course.id, { mode: 'incremental', topics: [{ id: 't1', name: 'Bonds', summary: 'Covalent and ionic.', position: 0, positionHint: 'Week 1', difficulty: 0.3, sources: [{ fileId: file.id, page: 1 }], mergedFrom: [], splitFrom: null }], retired: [], fileIds: [file.id] });
+    const [q] = await a.addQuestions(course.id, [{ form: 'choice', topicId: 't1', level: 1, question: 'Which bond shares electrons?', options: ['Covalent', 'Ionic', 'Metallic', 'Hydrogen'], answer: 0, explanation: '', sources: [{ fileId: file.id, page: 1 }], variantOf: null }]);
+    await a.recordAttempt({ courseId: course.id, profile: 'quiz', examTopicIds: null, seed: 3, startedAt: '2026-11-20T18:00:00.000Z', finishedAt: '2026-11-20T18:01:00.000Z', answers: [{ form: 'choice', questionId: q!.id, chosen: 0, ms: 2000 }] });
     await send(a, b);
-    expect((await b.listMaterials(course.id)).map((m) => m.title)).toEqual(['Outline']);
-    expect(await b.getExamStyle(course.id)).toEqual(await a.getExamStyle(course.id));
-    await expect(b.getMaterialFile(material.id)).rejects.toThrow(/added on another device/);
-
-    const before = await b.latestSeq();
-    await b.deleteMaterial(material.id);
-    await send(b, a, before);
-    expect(await a.listMaterials(course.id)).toEqual([]);
-    await expect(a.getMaterialFile(material.id)).rejects.toThrow(/no longer exists/);
-    await expect(a.getMaterialText(material.id)).rejects.toThrow(/no longer exists/);
-    expect(await a.filesToUpload()).not.toContain(material.id);
+    expect(await b.getTopicMap(course.id)).toEqual(await a.getTopicMap(course.id));
+    expect(await b.listQuestions(course.id)).toEqual(await a.listQuestions(course.id));
+    expect(await b.listAttempts(course.id)).toEqual(await a.listAttempts(course.id));
   });
 
   it('the first device sends its state as one put per record', async () => {
     const { a } = await pair();
-    const course = await a.createCourse({ name: 'Chemistry', meetings: meeting, termStart: null, termEnd: null });
-    await a.updateCourse(course.id, { name: 'Chemistry 2', meetings: meeting, termStart: null, termEnd: null });
-    await a.addExam({ courseId: course.id, title: 'Midterm', kind: 'midterm', date: '2026-12-01', lectureIds: null });
+    const course = await a.createCourse({ name: 'Chemistry' });
+    await a.renameCourse(course.id, 'Chemistry 2');
+    await a.addFile({ courseId: course.id, title: 'W1', fileName: 'w1.pdf', data: fakePdf(), pages: testPages(1) });
     const snap = await a.snapshotChanges();
-    expect(snap.map((c) => `${c.op} ${c.entity}`).sort()).toEqual(['put course', 'put exam']);
+    expect(snap.map((c) => `${c.op} ${c.entity}`).sort()).toEqual(['put course', 'put file']);
     expect(snap.find((c) => c.entity === 'course')!.data).toMatchObject({ name: 'Chemistry 2' });
   });
 });
@@ -221,11 +213,11 @@ describe('joining and the keyring', () => {
     const c = await device({ now: new Date('2026-11-20T18:00:00Z') });
     const ownKey = await newDataKey();
     await c.setUp(await testKeyring(ownKey), ownKey);
-    await c.createCourse({ name: 'Mine only', meetings: meeting, termStart: null, termEnd: null });
+    await c.createCourse({ name: 'Mine only' });
     await expect(c.joinAccount((await a.getKeyring())!, (await a.getKeycheck())!, ownKey)).rejects.toMatchObject({ code: 'wrong-key' });
-    expect(await c.listCourses('2026-11-20')).toHaveLength(1); // untouched
+    expect(await c.listCourses()).toHaveLength(1); // untouched
     await c.joinAccount((await a.getKeyring())!, (await a.getKeycheck())!, key);
-    expect(await c.listCourses('2026-11-20')).toEqual([]);
+    expect(await c.listCourses()).toEqual([]);
     expect(c.status()).toBe('unlocked');
     expect(await c.getKeycheck()).toEqual(await a.getKeycheck());
   });

@@ -4,7 +4,7 @@ import 'fake-indexeddb/auto';
 import { afterEach, describe, expect, it } from 'vitest';
 import { openHonedDb, RECORD_STORES } from '../db/schema';
 import { openStudyStore, StoreError, type StudyStore } from '../db/store';
-import { containsText, fakePdf, newDataKey, TEST_PASSPHRASE, testKeyring } from '../db/test-helpers';
+import { containsText, fakePdf, newDataKey, TEST_PASSPHRASE, testKeyring, testPages } from '../db/test-helpers';
 import { unlock } from '../lib/crypto';
 import { describeCounts, makeBackup, openBackup, restoreBackup } from './backup';
 import { BackupError, decodeBackup, encodeBackup, fromBase64Url, toBase64Url } from './format';
@@ -32,24 +32,19 @@ async function setUp(store: StudyStore) {
   return { key, keyring };
 }
 
-/** A class with a deck (its PDF and page text holding the tag), a lecture of two sections and an exam. */
+/** A class with a file (its PDF and page text holding the tag), a topic map and two questions. */
 async function writeSome(store: StudyStore, tag = MARKER) {
-  const course = await store.createCourse({ name: `Class ${tag}`, meetings: [], termStart: null, termEnd: null });
-  const deck = await store.addSlideDeck({ courseId: course.id, title: `Deck ${tag}`, fileName: 'w1.pdf', data: fakePdf(tag), pageTexts: [tag, 'two', 'three'] });
-  await store.recordLecture({
-    courseId: course.id,
-    date: '2026-11-16',
-    minutes: 50,
-    sections: [
-      { deckId: deck.id, firstPage: 1, lastPage: 2 },
-      { deckId: deck.id, firstPage: 3, lastPage: 3 },
-    ],
-  });
-  await store.addExam({ courseId: course.id, title: `Exam ${tag}`, kind: 'final', date: '2026-12-10', lectureIds: null });
+  const course = await store.createCourse({ name: `Class ${tag}` });
+  const file = await store.addFile({ courseId: course.id, title: `Deck ${tag}`, fileName: 'w1.pdf', data: fakePdf(tag), pages: testPages(3, (n) => (n === 1 ? tag : `page ${n}`)) });
+  await store.saveTopicMap(course.id, { mode: 'full', topics: [{ id: 't1', name: `Topic ${tag}`, summary: 'About it.', position: 0, positionHint: '', difficulty: 0.5, sources: [{ fileId: file.id, page: 1 }], mergedFrom: [], splitFrom: null }], retired: [], fileIds: [file.id] });
+  await store.addQuestions(course.id, [
+    { form: 'choice', topicId: 't1', level: 1, question: `Which ${tag}?`, options: ['a', 'b', 'c', 'd'], answer: 0, explanation: '', sources: [{ fileId: file.id, page: 1 }], variantOf: null },
+    { form: 'choice', topicId: 't1', level: 2, question: `Why ${tag}?`, options: ['e', 'f', 'g', 'h'], answer: 1, explanation: '', sources: [{ fileId: file.id, page: 1 }], variantOf: null },
+  ]);
   return course;
 }
 
-const classNames = async (store: StudyStore) => (await store.listCourses('2026-11-18')).map((c) => c.name);
+const classNames = async (store: StudyStore) => (await store.listCourses()).map((c) => c.name);
 
 /** Every row of every store (and the keyring and key check), as stored. */
 async function raw(name: string) {
@@ -65,14 +60,15 @@ async function raw(name: string) {
 const passphrase = { method: 'passphrase', passphrase: TEST_PASSPHRASE } as const;
 
 describe('making a backup', () => {
-  it('carries classes, slide decks (with their PDFs), lectures and sections, and names them in its summary', async () => {
+  it('carries classes, files (with their PDFs and pages), topic maps and questions, and names them in its summary', async () => {
     const from = await open();
     await setUp(from);
-    const course = await from.createCourse({ name: `Chem ${MARKER}`, meetings: [], termStart: null, termEnd: null });
+    const course = await from.createCourse({ name: `Chem ${MARKER}` });
     const pdf = fakePdf(MARKER, 50_000);
-    const pageTexts = ['one', `two ${MARKER}`];
-    const deck = await from.addSlideDeck({ courseId: course.id, title: '', fileName: 'Week 1.pdf', data: pdf, pageTexts });
-    await from.recordLecture({ courseId: course.id, date: '2026-11-18', minutes: 50, sections: [{ deckId: deck.id, firstPage: 1, lastPage: 2 }] });
+    const pages = testPages(2, (n) => (n === 2 ? `two ${MARKER}` : 'one'));
+    const file = await from.addFile({ courseId: course.id, title: '', fileName: 'Week 1.pdf', data: pdf, pages });
+    await from.saveTopicMap(course.id, { mode: 'full', topics: [{ id: 't1', name: 'Bonds', summary: 'Covalent.', position: 0, positionHint: '', difficulty: 0.5, sources: [{ fileId: file.id, page: 1 }], mergedFrom: [], splitFrom: null }], retired: [], fileIds: [file.id] });
+    await from.addQuestions(course.id, [{ form: 'choice', topicId: 't1', level: 1, question: 'Which?', options: ['a', 'b', 'c', 'd'], answer: 0, explanation: '', sources: [{ fileId: file.id, page: 1 }], variantOf: null }]);
     const { text } = await makeBackup(from, T0);
     expect(text).not.toContain(MARKER);
 
@@ -80,11 +76,11 @@ describe('making a backup', () => {
     const backup = decodeBackup(text);
     const key = await unlock(backup.snapshot.keyring, passphrase);
     const summary = await openBackup(backup, key); // a PDF is raw bytes: this must not call it damaged
-    expect(summary.counts).toEqual({ classes: 1, 'slide decks': 1, lectures: 1, sections: 1 });
-    expect(describeCounts(summary.counts)).toBe('1 class, 1 slide deck, 1 lecture, 1 section');
+    expect(summary.counts).toEqual({ classes: 1, files: 1, 'practice questions': 1 });
+    expect(describeCounts(summary.counts)).toBe('1 class, 1 file, 1 practice question');
     await restoreBackup(to, backup.snapshot, key);
-    expect(await to.getSlideDeckFile(deck.id)).toEqual(pdf);
-    expect(await to.getSlideDeckPages(deck.id)).toEqual(pageTexts);
+    expect(await to.getFileData(file.id)).toEqual(pdf);
+    expect(await to.getFilePages(file.id)).toEqual(pages);
   });
 
   it('round trip: back up, restore on a fresh device, and every record is the same', async () => {
@@ -100,7 +96,7 @@ describe('making a backup', () => {
     const backup = decodeBackup(text);
     const key = await unlock(backup.snapshot.keyring, passphrase);
     const summary = await openBackup(backup, key);
-    expect(summary.counts).toEqual({ classes: 1, exams: 1, 'slide decks': 1, lectures: 1, sections: 2 });
+    expect(summary.counts).toEqual({ classes: 1, files: 1, 'practice questions': 2 });
     await restoreBackup(to, backup.snapshot, key);
 
     expect(to.status()).toBe('unlocked');
@@ -145,7 +141,7 @@ describe('making a backup', () => {
 
   it('refuses before setup (records would be plain)', async () => {
     const store = await open();
-    await store.createCourse({ name: `Plain ${MARKER}`, meetings: [], termStart: null, termEnd: null });
+    await store.createCourse({ name: `Plain ${MARKER}` });
     await expect(makeBackup(store, T0)).rejects.toBeInstanceOf(StoreError);
   });
 
@@ -193,8 +189,8 @@ describe('restoring safely', () => {
   it('a record changed in the file fails to open, and nothing is restored', async () => {
     const { text, deviceName, before } = await twoDevices();
     const backup = decodeBackup(text);
-    const section = backup.snapshot.stores.sections![0] as { enc: { ct: Uint8Array } };
-    section.enc.ct[5] = section.enc.ct[5]! ^ 1;
+    const question = backup.snapshot.stores.questions![0] as { enc: { ct: Uint8Array } };
+    question.enc.ct[5] = question.enc.ct[5]! ^ 1;
     const key = await unlock(backup.snapshot.keyring, passphrase);
     await expect(openBackup(backup, key)).rejects.toMatchObject({ code: 'damaged' });
     expect(await raw(deviceName)).toEqual(before);
@@ -203,7 +199,7 @@ describe('restoring safely', () => {
   it('a record moved to another record’s place fails to open', async () => {
     const { text } = await twoDevices();
     const backup = decodeBackup(text);
-    const [a, b] = backup.snapshot.stores.sections as { id: string }[];
+    const [a, b] = backup.snapshot.stores.questions as { id: string }[];
     [a!.id, b!.id] = [b!.id, a!.id];
     const key = await unlock(backup.snapshot.keyring, passphrase);
     await expect(openBackup(backup, key)).rejects.toMatchObject({ code: 'damaged' });
@@ -270,7 +266,10 @@ describe('the file format', () => {
     expect(code(JSON.stringify(good))).toBe('ok');
     expect(code('not json')).toBe('not-a-backup');
     expect(code('{"format":"something-else"}')).toBe('not-a-backup');
-    expect(code(variant((f) => (f.v = 2)))).toBe('too-new');
+    expect(code(variant((f) => (f.v = 3)))).toBe('too-new');
+    // The prototype's backups (version 1) are refused plainly: their records aren't the app's any more (#202)
+    expect(code(variant((f) => (f.v = 1)))).toBe('too-old');
+    expect(() => decodeBackup(variant((f) => (f.v = 1)))).toThrow(/from an earlier version of .+ and can’t be restored/);
     expect(code(variant((f) => delete f.keyring))).toBe('damaged');
     expect(code(variant((f) => delete f.keycheck))).toBe('damaged');
     expect(code(variant((f) => (f.createdAt = 'yesterday')))).toBe('damaged');
