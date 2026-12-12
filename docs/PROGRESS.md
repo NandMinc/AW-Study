@@ -192,6 +192,9 @@ the "Test and publish" run on `main` to finish, then press Update.
 
 ## Log (newest first)
 
+- **Dec 12 (#221):** Files added within one millisecond kept no order: `listFiles` broke the tie by random id, and upload
+  order is course order's tie-break. A new file's `createdAt` is now at least 1 ms after the class's newest file
+  (found by Nathan's Claude in #203's tests). Tested with ids that count down, so a tie broken by id fails it.
 - **Dec 12 (#202):** Task 3, the fresh start. Schema step 11 deletes the prototype's stores, clears the change log and
   the keyring (the device sets up again; its device id stays) and makes the black box's: courses, files, fileData,
   filePages, pageReadings, topicMaps, questions, attempts, usage. `src/db/box.ts` is the `BoxStore`, sealed per
