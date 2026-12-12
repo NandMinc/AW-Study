@@ -1,6 +1,7 @@
 // Checking the AI's answers on the device before anything uses them (CLAUDE.md: four options, one
 // right answer among them, a slide number). The helper checks too; this is the app not trusting
 // anything it didn't make itself.
+import type { MapMode, TopicMapInput } from '../types/box';
 import { AiError, type Grade, type MadeQuestion, type McQuestion, type QuestionMix, type WrittenQuestion } from './backend';
 
 /** Points a banked short question's full answer makes (src/types/box.ts ShortQuestion; the helper's LIMITS.shortPoints). */
@@ -89,6 +90,27 @@ export function checkGrade(reply: unknown, outOf: number): Grade {
   const feedback = text(r?.feedback, 400);
   if (!feedback) throw unusable('no feedback');
   return { mark: mark as number, outOf, feedback };
+}
+
+/**
+ * A topic map from the helper (#203): its shape only. The store's saveTopicMap checks the rest against the class (ids,
+ * lineage, pages), so a map that passes here can still be refused there.
+ */
+export function checkTopicMap(reply: unknown, mode: MapMode): TopicMapInput {
+  const map = (reply as { topics?: unknown } | null) ?? null;
+  const fail = () => {
+    throw new AiError('unavailable', 'The AI’s topic map wasn’t usable. Try again.');
+  };
+  if (typeof map !== 'object' || map === null) return fail();
+  const { topics, retired, fileIds } = map as Record<string, unknown>;
+  if (!Array.isArray(topics) || topics.length === 0 || !Array.isArray(retired) || !Array.isArray(fileIds)) return fail();
+  const isText = (v: unknown) => typeof v === 'string' && v.length > 0;
+  for (const t of topics as Record<string, unknown>[]) {
+    if (typeof t !== 'object' || t === null || !isText(t.id) || !isText(t.name) || typeof t.summary !== 'string') fail();
+    if (!Number.isInteger(t.position) || typeof t.difficulty !== 'number' || !Array.isArray(t.sources) || !Array.isArray(t.mergedFrom)) fail();
+  }
+  for (const r of retired as Record<string, unknown>[]) if (typeof r !== 'object' || r === null || !isText(r.id) || !Array.isArray(r.replacedBy)) fail();
+  return { mode, topics, retired, fileIds } as TopicMapInput;
 }
 
 export function checkText(reply: unknown): string {

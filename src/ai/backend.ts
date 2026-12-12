@@ -5,7 +5,8 @@
 // What leaves the device: only each job's inputs below (slide text, a selection, a question, an
 // answer; for the exam style guide, #121, the class's name, the student's notes about the exam and its
 // materials' text), and only to /ai/ on our own site (CLAUDE.md, "Privacy and security").
-import type { Level, ReadingKind } from '../types/box';
+import type { Level, MapMode, ReadingKind, Topic, TopicMapInput } from '../types/box';
+import type { HelperUsage } from './usage';
 
 /** One slide's text, with its number in the deck (from 1). */
 export interface SlideText {
@@ -120,6 +121,24 @@ export interface PageReadingResult {
   reading: { pictureText: string; figures: { label: string; description: string }[]; kinds: ReadingKind[]; decorativeOnly: boolean };
 }
 
+/**
+ * Mapping a class into topics (#203, helper/mapping.mjs): its files' page text (pictures' readings added), its
+ * existing topics, and which files it has now. Full sends every file; incremental, only the new ones.
+ */
+export interface MapTopicsRequest {
+  mode: MapMode;
+  files: { id: string; title: string; pages: SlideText[] }[];
+  /** Every file the class has now (an existing topic's pages in any other file are gone). */
+  present: string[];
+  existing: Topic[];
+}
+
+/** The class's next map, ready for the store's saveTopicMap, and what the request cost (#208). */
+export interface MapTopicsResult {
+  map: TopicMapInput;
+  usage: HelperUsage[];
+}
+
 /** Who the helper sees you as and today's use (its GET /ai/whoami), for Settings. Uses no AI. */
 export interface AiStatus {
   email: string;
@@ -140,6 +159,8 @@ export interface AiBackend {
   ask(request: AskRequest, signal?: AbortSignal): Promise<string>;
   /** Reads one page now (#175): Explain or Ask on a page the batch hasn't read yet. */
   readPage(request: ReadPageRequest, signal?: AbortSignal): Promise<PageReadingResult>;
+  /** Maps a class into topics now (#203), while the app is open; the store checks the map when it's saved. */
+  mapTopics(request: MapTopicsRequest, signal?: AbortSignal): Promise<MapTopicsResult>;
 }
 
 export type AiErrorCode =

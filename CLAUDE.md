@@ -103,6 +103,8 @@ TypeScript, React 19, Vite 8 (with vite-plugin-pwa), Vitest, Playwright. Node 24
   (our helper at `/ai/`), `FakeAiBackend` (tests and development) and `check.ts` (replies are
   checked on the device before use). Tasks 4, 5, 8 and 9 move it to the black box's jobs. `usage.ts`
   (#208): the helper's `usage` list checked, turned into `UsageInput` records, and totalled for the developer panel.
+  `map-class.ts` (#203): `mapClass` maps a class now (`AiBackend.mapTopics`, the request built from the store with
+  pictures' readings added), saves its next map and keeps the usage; `getMapMode`/`setMapMode` (the developer setting).
 - `src/ui/`: the screens (React). `route.ts` (hash routes, no router library), `store-context.ts`
   (the store reaches screens through React context). Two main pages behind `NavBar`: `ClassesScreen` (`#/`, the
   home page; since #202 a stand-in class list, add and delete, until the black box's screens, #209) and

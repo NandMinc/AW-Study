@@ -1,6 +1,6 @@
 // A stand-in AiBackend for tests and for building screens: answers instantly from the slide text,
 // sends nothing anywhere, costs nothing. It records every request, and can be told to fail.
-import type { Level } from '../types/box';
+import type { Level, Topic } from '../types/box';
 import {
   AiError,
   type AiBackend,
@@ -12,6 +12,8 @@ import {
   type GradeRequest,
   type MadeQuestion,
   type MakeQuestionsRequest,
+  type MapTopicsRequest,
+  type MapTopicsResult,
   type PageReadingResult,
   type ReadPageRequest,
   type WrittenQuestion,
@@ -26,7 +28,8 @@ export type FakeCall =
   | { job: 'gradeMany'; request: GradeManyRequest }
   | { job: 'explain'; request: ExplainRequest }
   | { job: 'ask'; request: AskRequest }
-  | { job: 'readPage'; request: ReadPageRequest };
+  | { job: 'readPage'; request: ReadPageRequest }
+  | { job: 'mapTopics'; request: MapTopicsRequest };
 
 export class FakeAiBackend implements AiBackend {
   readonly calls: FakeCall[] = [];
@@ -106,6 +109,40 @@ export class FakeAiBackend implements AiBackend {
   async readPage(request: ReadPageRequest): Promise<PageReadingResult> {
     this.record({ job: 'readPage', request });
     return { model: 'claude-haiku-5-5', reading: { pictureText: 'Words from the picture.', figures: [{ label: 'Figure 1', description: 'A fake figure.' }], kinds: ['diagram'], decorativeOnly: false } };
+  }
+
+  /**
+   * Keeps every existing topic as it was (its pages still in the class's files), and adds one topic for each file sent
+   * that no topic comes from yet, covering its pages with text, after the existing ones. Ids are fresh UUIDs.
+   */
+  async mapTopics(request: MapTopicsRequest): Promise<MapTopicsResult> {
+    this.record({ job: 'mapTopics', request });
+    const present = new Set(request.present);
+    const kept = request.existing
+      .map((t) => ({ ...t, sources: t.sources.filter((s) => present.has(s.fileId)), mergedFrom: [], splitFrom: null }))
+      .filter((t) => t.sources.length > 0);
+    const covered = new Set(kept.flatMap((t) => t.sources.map((s) => s.fileId)));
+    const added: Topic[] = request.files
+      .filter((f) => !covered.has(f.id))
+      .map((f) => ({ f, pages: f.pages.filter((p) => p.text.trim() !== '') }))
+      .filter(({ pages }) => pages.length > 0)
+      .map(({ f, pages }) => ({
+        id: crypto.randomUUID(),
+        name: `Topic from ${f.title}`.slice(0, 120),
+        summary: firstWords(pages[0]!.text) || 'What this file covers.',
+        position: 0,
+        positionHint: '',
+        difficulty: 0.5,
+        sources: pages.map((p) => ({ fileId: f.id, page: p.page })),
+        mergedFrom: [],
+        splitFrom: null,
+      }));
+    const topics = [...kept, ...added].map((t, position) => ({ ...t, position }));
+    if (topics.length === 0) throw new AiError('unavailable', 'Nothing to map.');
+    return {
+      map: { mode: request.mode, topics, retired: [], fileIds: [...request.present] },
+      usage: [{ kind: 'map-topics', model: 'claude-sonnet-5-5', tokensIn: 1_000, tokensOut: 100, ms: 10, calls: 1 }],
+    };
   }
 
   private record(call: FakeCall) {
