@@ -11,7 +11,8 @@ exam and a chat about one question; a hidden box maps each class into topics, wr
 frontier approaches them, tracks each topic with FSRS and assembles quizzes on the device. The design is
 `docs/DESIGN.md`; its "Build order" is 13 tasks, each to become an `agent-task` issue once the design PR (#200)
 merges. After tasks 1 and 2 there's an AI track (4, 5, 8, 9) and a device track (6, 7, 11), one per Claude.
-**Don't press Update between task 3 and task 10.**
+**Auto-update is off for `site-honed`, `honed-ai` and `honed-sync` until task 13 (#214): don't press Update or turn
+it back on before then.**
 
 The prototype (milestones 1-9, Nov 17-28) is done and live; its rows and log below are history. #189 and #190 (exam
 context) are superseded by the rebuild.
@@ -83,6 +84,7 @@ slides" and "M6: AI helper and quizzes":
 | App icon in the new colours: green on dark grey | #187 | Matt's Claude | `public/icons/` (the SVG and its PNGs), the background in `tools/make-icons.mjs`, the icon part of `docs/design/README.md` | **Done** (PR #188) |
 | Black box rebuild, task 1: the design PR (DESIGN.md rewritten, SECURITY.md's AI paths, CLAUDE.md) | #199 | Matt's Claude | `docs/DESIGN.md`, `docs/SECURITY.md` (the AI section, the background-work passages, backups), `CLAUDE.md` (the product paragraph, the schedule and AI rules), this file | **Done** (PR #200). Tasks 2-13: issues to make from DESIGN's Build order |
 | Black box task 2: the contracts | #201 | Matt's Claude | new `src/types/box.ts` (+ test), SECURITY.md's "After the black box rebuild" table and backup version 2, a Layout line in CLAUDE.md | **Done** (PR #213) |
+| Rebuild: auto-update off for the Honed apps until task 13 (docs) | #214 | Nathan's Claude | the Update lines in `CLAUDE.md`, `docs/DESIGN.md` and this file | **Done** (this PR) |
 | UI design reference (`docs/design/`): the Tasks and Classes screens, colours, nav bar | #66 | Nathan's Claude | `docs/design/` | **Done** (this PR). The restyle follows in its own issues, in the README's order |
 | Design: read pictures at upload, and choose models by difficulty (reading and quizzes) | #151 | Nathan's Claude | `docs/DESIGN.md` ("Reading pictures and choosing models", a line of "Decisions so far") | **Done** (PR #152, Matt's OK). Built in its own issues, in the design's build order |
 | Reading pictures, step 1: model test (Haiku vs Sonnet vs Opus on real pages) | #155 | Nathan's Claude | new `tools/read-pages/` (the tool and the reading prompt), `tests/read-pages.test.mjs`, "Model test results" in `docs/DESIGN.md` | **Done** (this PR): a handout, a chemistry textbook and a statistics textbook |
@@ -200,6 +202,10 @@ the "Test and publish" run on `main` to finish, then press Update.
   stores' table (less readable than before: no dates, no topic index) and backup format version 2. 7 deliberate
   breaks, all caught (two only after a test was fixed: an example typed too loosely let a different error satisfy
   `@ts-expect-error`).
+- **Dec 12 (#214):** The "don't press Update between task 3 and task 10" rule didn't match the server: `site-honed`,
+  `honed-ai` and `honed-sync` had auto-update on (every merge live within ~3 minutes). Nathan switched it off for all
+  three (checked on the server); the docs now say it stays off and nobody presses Update until task 13, where Nathan's
+  Claude clears both accounts' sync data with Nathan's OK and the three apps are updated together.
 
 - **Dec 12 (#199):** Design PR for the black box rebuild. `docs/DESIGN.md` rewritten around Matt's spec (764 lines to
   540): the box's two halves, the topic map with stable ids and merge/split lineage, practice sets written as the

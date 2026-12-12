@@ -58,8 +58,10 @@ Matt's and Nathan's own subscriptions.
 
 **Rebuild in progress:** the build order is in `docs/DESIGN.md` ("Build order", 13 tasks). Until task 3 removes them,
 the prototype's planner, sections, viewer screens and exam features are still in the code and still described under
-Layout below; each task updates Layout for what it adds or removes. **Don't press Update** on the home server between
-task 3 and task 10: `main` has no way to study in between.
+Layout below; each task updates Layout for what it adds or removes. **Auto-update is off** for `site-honed`, `honed-ai`
+and `honed-sync` until task 13 (#214): nobody presses Update or turns auto-update back on before then, because `main`
+has no way to study in between. At task 13, Nathan's Claude clears both accounts' data on the sync server (with
+Nathan's OK), then all three are updated together.
 
 ## Stack and commands
 
@@ -243,4 +245,5 @@ TypeScript, React 19, Vite 8 (with vite-plugin-pwa), Vitest, Playwright. Node 24
 
 The home server runs the image as a TrueNAS app (named when the server side is added), with its
 port on 127.0.0.1 behind a Cloudflare Tunnel. Nathan handles the server side.
-After merging to `main`, wait for the publish run to finish before pressing Update.
+After merging to `main`, wait for the publish run to finish before pressing Update. During the rebuild, auto-update
+is off and nobody presses Update until task 13 (see "Rebuild in progress").
