@@ -84,6 +84,7 @@ slides" and "M6: AI helper and quizzes":
 | App icon in the new colours: green on dark grey | #187 | Matt's Claude | `public/icons/` (the SVG and its PNGs), the background in `tools/make-icons.mjs`, the icon part of `docs/design/README.md` | **Done** (PR #188) |
 | Black box rebuild, task 1: the design PR (DESIGN.md rewritten, SECURITY.md's AI paths, CLAUDE.md) | #199 | Matt's Claude | `docs/DESIGN.md`, `docs/SECURITY.md` (the AI section, the background-work passages, backups), `CLAUDE.md` (the product paragraph, the schedule and AI rules), this file | **Done** (PR #200). Tasks 2-13: issues to make from DESIGN's Build order |
 | Black box task 2: the contracts | #201 | Matt's Claude | new `src/types/box.ts` (+ test), SECURITY.md's "After the black box rebuild" table and backup version 2, a Layout line in CLAUDE.md | **Done** (PR #213) |
+| Contract: a topic can be dropped (`replacedBy` may be empty) | #218 | Nathan's Claude | comments on `RetiredTopic`, `deleteFile` and `saveTopicMap` in `src/types/box.ts`, an example in `src/types/box.test.ts` | **Done** (this PR, reviewed by Matt's Claude) |
 | Rebuild: auto-update off for the Honed apps until task 13 (docs) | #214 | Nathan's Claude | the Update lines in `CLAUDE.md`, `docs/DESIGN.md` and this file | **Done** (this PR) |
 | UI design reference (`docs/design/`): the Tasks and Classes screens, colours, nav bar | #66 | Nathan's Claude | `docs/design/` | **Done** (this PR). The restyle follows in its own issues, in the README's order |
 | Design: read pictures at upload, and choose models by difficulty (reading and quizzes) | #151 | Nathan's Claude | `docs/DESIGN.md` ("Reading pictures and choosing models", a line of "Decisions so far") | **Done** (PR #152, Matt's OK). Built in its own issues, in the design's build order |
@@ -191,6 +192,10 @@ the "Test and publish" run on `main` to finish, then press Update.
   the app. v2 adds end-to-end encrypted sync.
 
 ## Log (newest first)
+
+- **Dec 12 (#218):** Contract: a retired topic's `replacedBy` may be empty (**dropped**), accepted by `saveTopicMap`
+  only when none of its pages are left in the class's files or the map is a full re-map. Without it, the mapping after
+  `deleteFile` could never be saved. Comments and an example only; #202 builds the rule into the store.
 
 - **Dec 12 (#201):** The black box contracts, `src/types/box.ts`: `Course` (a name), `ClassFile` and `FilePage` (with
   its sort and fingerprints), `PageReading` per file page, `Topic` and `TopicMap` (stable ids, course position,
