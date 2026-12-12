@@ -134,6 +134,32 @@ fall, and when sections are due, but not a word of the slides, the class names, 
 the scores. (A field may move from "readable" to "encrypted" if no
 index needs it; it must not move the other way without changing this table first.)
 
+### After the black box rebuild (contracts #201, built in #202)
+
+Task 3 (#202) replaces every store above except `changes` and `meta` with these, in a new database (no migration;
+DESIGN "Fresh start"). The record shapes are `src/types/box.ts`. Less stays readable than before: no dates, no
+schedule, and questions and attempts aren't indexed by topic, because the box loads a class's records whole and works
+everything else out after decrypting.
+
+| Store | Readable | Encrypted |
+| --- | --- | --- |
+| courses (classes) | id | name, dates |
+| files | id, courseId | title, file name, page count, size, dates |
+| fileData | id (the file's) | the whole PDF |
+| filePages | id (the file's) | every page's text, how it was sorted (text, pictures, blank), its fingerprints |
+| pageReadings | id (`reading-<file>-<page>`, so the page number is readable), courseId, fileId | what the AI read: the words in pictures, each figure's description, the kinds of content, the page's fingerprint, the model, when |
+| topicMaps | id (`topics-` + the class's id), courseId | every topic (name, summary, position, difficulty, source pages, lineage), the retired topics, the version and mode, the files it was made from, when |
+| questions | id, courseId | the topic, level, form, question, options and answer or points, explanation, source pages, what it's a variant of, when it was retired or flagged, dates |
+| attempts | id, courseId | quiz or exam, the topics an exam covered, the seed, when, every answer (question, topic, level, what was chosen or typed, the mark and feedback, time taken), the score |
+| usage | id | the class, the AI job's kind, model and mode, tokens in and out, how long it took, when |
+| changes (log) | seq, entity, entityId, op, at | the record data (file bytes are not in the log) |
+| meta | device id, schema step, the keyring (already wrapped) | nothing else is secret (the results key, #161, is opened from the server's sealed copy, as now) |
+
+So someone with the browser's files could see how many classes there are, how many files, questions and attempts each
+has, how many usage records exist and which pages of which files have been read, but not a word of the files, the
+topics, the questions, the answers, the scores or any date. The topic state, quiz plans and Ask Claude chats are never
+stored (`TopicState`, `QuizPlan` and `QuestionChat` are worked out or kept in memory).
+
 ## Bug reports (#141, agreed by Matt Nov 23)
 
 The one other way data can leave the device, and only when the person does it on purpose: the **bug
@@ -231,10 +257,10 @@ It can sit in OneDrive, iCloud Drive or Google Drive.
      schema steps, then replaces every record store, the keyring and the key check **in one
      IndexedDB transaction**: all or nothing. Afterwards the device unlocks with the backup's ways
      of unlocking.
-- **The black box rebuild (#199) starts a new format version.** Its store has different records (topics, practice
-  questions, files) and nothing from before is migrated, so restore refuses a backup of the old version with a plain
-  message ("This backup is from an earlier version of Honed and can't be restored") before asking to unlock it. The
-  new version is set with the new stores (task 2), and this section's example is updated then.
+- **The black box rebuild (#199) starts format version 2** (`"v": 2`; the example above is version 1). Its store has
+  the records in "After the black box rebuild" and nothing from before is migrated, so restore refuses a version 1
+  backup with a plain message ("This backup is from an earlier version of Honed and can't be restored") before asking
+  to unlock it. A version 2 file has the same shape as above, with the new stores under `stores`. Built in #202.
 - A backup from an **older schema step** restores the stores that still exist. A future schema
   step that changes record shapes must also handle older backups (or refuse them clearly).
 - **Automatic folder backups** (Chrome and Edge on a computer) keep their folder handle and the

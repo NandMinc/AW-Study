@@ -83,6 +83,9 @@ TypeScript, React 19, Vite 8 (with vite-plugin-pwa), Vitest, Playwright. Node 24
 - `src/brand.ts`: the app's name (**Honed**, a working name). Every user-visible name comes from
   here: never type the name anywhere else. The repo, npm package and image stay `aw-study`.
 - `src/`: the app. Pure logic in `src/lib/` with a `*.test.ts` beside each file.
+- `src/types/box.ts` (#201): **the black box's contract**: classes, uploaded files and their pages, readings, the
+  topic map (stable ids, lineage), practice questions, attempts, the derived `TopicState`, `QuizPlan`, chats, usage
+  records and `BoxStore`. New code imports from here; the prototype's contracts below go in task 3 (#202). Same rules.
 - `src/types/quiz.ts`: the quiz contract (`Question`, `QuizAttempt`, `QuizStore`); same rules.
 - `src/types/lecture.ts`: the shared contract (classes, exams, slide decks, lectures, sections and
   `LectureStore`); plain JSON types, changed only in their own PR, announced in the task issues.
