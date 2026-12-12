@@ -84,6 +84,7 @@ slides" and "M6: AI helper and quizzes":
 | App icon in the new colours: green on dark grey | #187 | Matt's Claude | `public/icons/` (the SVG and its PNGs), the background in `tools/make-icons.mjs`, the icon part of `docs/design/README.md` | **Done** (PR #188) |
 | Black box rebuild, task 1: the design PR (DESIGN.md rewritten, SECURITY.md's AI paths, CLAUDE.md) | #199 | Matt's Claude | `docs/DESIGN.md`, `docs/SECURITY.md` (the AI section, the background-work passages, backups), `CLAUDE.md` (the product paragraph, the schedule and AI rules), this file | **Done** (PR #200). Tasks 2-13: issues to make from DESIGN's Build order |
 | Black box task 2: the contracts | #201 | Matt's Claude | new `src/types/box.ts` (+ test), SECURITY.md's "After the black box rebuild" table and backup version 2, a Layout line in CLAUDE.md | **Done** (PR #213) |
+| Black box task 4: topic mapping, step 4: in the background from the app | #203 | Nathan's Claude | new `src/ai/work.ts` (+ test) and `src/ai/WorkRunner.tsx` (rebuilt from the prototype's), the work state's types in `src/db/work.ts`, the runner in `src/App.tsx`, a line each in CLAUDE.md, DESIGN section 1 and SECURITY's job note | **In progress** (this PR, on top of #222). Next: dropping deleted files' topics once #219 is agreed |
 | Black box task 4: topic mapping, step 3: the app's side | #203 | Nathan's Claude | `mapTopics` in `src/ai/backend.ts`, `http.ts`, `fake.ts` and `check.ts` (+ tests in `ai.test.ts`), new `src/ai/map-class.ts` (+ test), a Layout line in CLAUDE.md, a line of DESIGN section 1 | **In progress** (this PR, on top of #220). Next: background mapping from the app (a work runner for map work), and dropping deleted files' topics once #219 is agreed |
 | Black box task 9: usage counts, step 1: the helper's counts and the device's totals | #208 | Nathan's Claude | new `helper/usage.mjs` (+ `tests/helper/usage.test.mjs`), the meter in `helper/app.mjs`, `helper/queue.mjs` and `helper/rounds.mjs`, usage tests in `tests/helper/helper.test.mjs`, new `src/ai/usage.ts` (+ test), Layout lines in CLAUDE.md, a line of DESIGN "AI" | **In progress** (this PR, on top of #217). Next: storing the records, once #202's store is in |
 | Black box task 4: topic mapping, steps 1-2: the helper's side | #203 | Nathan's Claude | new `helper/mapping.mjs` (+ `tests/helper/mapping.test.mjs`), the `map` route in `helper/app.mjs`, map work and quick reading in `helper/queue.mjs`, `mapRound` and quick reads in `helper/rounds.mjs`, `HELPER_DAILY_MAPS` in `helper/server.mjs`, their tests in `tests/helper/`, a Layout line in CLAUDE.md, DESIGN section 1 | **In progress** (this PR). Next (step 3): the app's side, once #202's store is in |
@@ -194,6 +195,14 @@ the "Test and publish" run on `main` to finish, then press Update.
   the app. v2 adds end-to-end encrypted sync.
 
 ## Log (newest first)
+
+- **Dec 12 (#203, step 4):** Background mapping from the app (`src/ai/work.ts`, `WorkRunner`), rebuilt from the
+  prototype's runner for the box: `queueMapping` sends map work with a sealed note (class, files, mode, the map version
+  it started from), at most one per class; `workOnce` files results (map saved, usage kept, confirmed), leaves a result
+  for a device that has the class, maps again when a result was made from an older map (saving it would undo the newer
+  one, even a rename the store would accept) or when the helper forgot the job. End to end through the helper's real
+  queue, map round, prompt, check and sealing, with only Claude faked. 10 tests; 8 deliberate breaks, all caught (two
+  only after adding the tests they showed were missing).
 
 - **Dec 12 (#203, step 3):** The app's side of mapping. `AiBackend.mapTopics` (the helper's `/ai/map`, the map's shape
   checked on the device, the usage passed on; the fake keeps existing topics and adds one per new file) and

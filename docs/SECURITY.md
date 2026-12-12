@@ -516,7 +516,7 @@ building blocks only (the ECIES pattern; WebCrypto has no HPKE yet):
   **deletes** its copy. Results not fetched within 30 days are deleted anyway (the work is redone if it's still
   needed).
 
-**A job's note** (#168): which file, topic and pages a job is (deck and section before the rebuild), with the pages' plain fingerprints, is sealed with the
+**A job's note** (#168): which file, topic and pages a job is (deck and section before the rebuild; for mapping, #203: the class, the files sent, the mode and the map version it started from), with the pages' plain fingerprints, is sealed with the
 **data key** (additional data `honed:v1:work-note:<job id>`) and sent with the job; the helper puts it back, untouched,
 inside the sealed result. So any of the student's devices can file a result, and the helper never sees deck ids next
 to plain fingerprints. **The account id** results are bound to is the first 32 hex digits of SHA-256 of the account's
