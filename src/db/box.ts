@@ -469,9 +469,11 @@ export function boxMethods(ctx: StoreContext): BoxStore {
           if (r.replacedBy.length === 0) throw invalid(`Retired topic ${r.id} must say what replaced it.`);
           if (!r.replacedBy.every(known)) throw invalid(`Retired topic ${r.id} was replaced by a topic that doesn’t exist.`);
         }
+        // Lineage names retired topics: retired by this mapping, or by an earlier one (a topic keeps its lineage)
+        const retired = (x: string) => retiredNow.has(x) || wasRetired.has(x);
         for (const t of topics) {
-          if (!t.mergedFrom.every((m) => retiredNow.has(m))) throw invalid(`Topic ${t.id} merges a topic this mapping doesn’t retire.`);
-          if (t.splitFrom !== null && !retiredNow.has(t.splitFrom)) throw invalid(`Topic ${t.id} splits from a topic this mapping doesn’t retire.`);
+          if (!t.mergedFrom.every(retired)) throw invalid(`Topic ${t.id} merges a topic that isn’t retired.`);
+          if (t.splitFrom !== null && !retired(t.splitFrom)) throw invalid(`Topic ${t.id} splits from a topic that isn’t retired.`);
         }
 
         const now = iso();
