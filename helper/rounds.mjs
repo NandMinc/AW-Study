@@ -10,6 +10,7 @@
 import { ClaudeError } from './claude.mjs';
 import { buildPrompt, JOBS, ReplyError, replyObject, systemPrompt } from './jobs.mjs';
 import { MAP_JOB } from './mapping.mjs';
+import { metered } from './usage.mjs';
 import { needsStrongerModel, parseReading, ReadingError, readingPrompt, READING_SYSTEM } from './reading.mjs';
 
 export const READING_MODELS = { first: 'claude-haiku-5-5', stronger: 'claude-sonnet-5-5' };
@@ -64,7 +65,7 @@ export function readingRound(options) {
 
   return {
     name: 'read',
-    async run({ pages, carry, plan, person, cache, reading: how = 'full' }) {
+    async run({ pages, carry, plan, person, cache, reading: how = 'full', meter }) {
       const who = people.find((p) => p.label === person);
       if (!who) throw new Error('Nobody to run this as.');
       const quick = how === 'quick';
@@ -80,7 +81,7 @@ export function readingRound(options) {
           continue;
         }
         readAny = true;
-        const { reading, model } = await readPage(page, who.token, person, { ...options, quick });
+        const { reading, model } = await readPage(page, who.token, person, { ...options, quick, run: meter ? metered(options.run, meter, 'read') : options.run });
         cache.set(`read:${page.fp}`, { reading, model });
         readings.push({ page: page.page, fp: page.fp, reading, model });
       }
@@ -132,11 +133,11 @@ export function questionRounds(options) {
   const log = options.log ?? (() => {});
 
   /** One request to Claude, asked once more if its answer isn't usable. */
-  async function ask(prompt, model, token, person, check) {
+  async function ask(prompt, model, token, person, check, runner = run) {
     let problem;
     for (let attempt = 1; attempt <= 2; attempt++) {
       try {
-        const text = await run({
+        const text = await runner({
           prompt,
           system: systemPrompt(),
           token,
@@ -156,20 +157,20 @@ export function questionRounds(options) {
   }
 
   /** Writes `count` questions of this mix on these pages with this model. */
-  async function write(pages, count, mix, avoid, guide, model, token, person) {
+  async function write(pages, count, mix, avoid, guide, model, token, person, runner) {
     const input = JOBS.questions.validate({ pages, count, mix, avoid: avoid.slice(-200), ...(guide && { guide }) });
-    const made = await ask(JOBS.questions.prompt(input), model, token, person, (text) => JOBS.questions.check(text, input).questions);
+    const made = await ask(JOBS.questions.prompt(input), model, token, person, (text) => JOBS.questions.check(text, input).questions, runner);
     return made.map((q) => ({ ...q, model }));
   }
 
   /** Haiku answers Haiku's multiple choice blind: gives the ones it agrees with, and the ones to rewrite. */
-  async function blindCheck(pages, questions, token, person) {
+  async function blindCheck(pages, questions, token, person, runner) {
     const choice = questions.filter((q) => q.form === 'choice');
     if (!choice.length) return { kept: questions, failed: [] };
     let answers;
     try {
       const prompt = buildPrompt(BLIND_CHECK, { pages, questions: choice.map((q) => ({ question: q.question, options: q.options })) });
-      answers = await ask(prompt, QUESTION_MODELS.check, token, person, (text) => checkBlindAnswers(text, choice.length));
+      answers = await ask(prompt, QUESTION_MODELS.check, token, person, (text) => checkBlindAnswers(text, choice.length), runner);
     } catch {
       // The check itself couldn't be done: rewrite them all rather than keep unchecked ones
       return { kept: questions.filter((q) => q.form !== 'choice'), failed: choice };
@@ -186,10 +187,11 @@ export function questionRounds(options) {
 
   const questionsRound = {
     name: 'questions',
-    async run({ pages, carry, plan, person }) {
+    async run({ pages, carry, plan, person, meter }) {
       const readings = carry?.readings ?? [];
       if (!plan?.questions) return { done: true, output: { readings } };
       const token = tokenFor(person);
+      const runner = meter ? metered(run, meter, 'practice-set') : run;
       const byPage = new Map(readings.map((r) => [r.page, r]));
       const text = new Map(pages.map((p) => [p.page, pageForQuestions(p, byPage.get(p.page)?.reading)]));
       const { requests, guide, avoid } = plan.questions;
@@ -207,9 +209,9 @@ export function questionRounds(options) {
               { model: QUESTION_MODELS.hard, mix: { choice: [0, 0, l3], short: r.mix.short }, count: l3 + r.mix.short },
             ].filter((p) => p.count > 0);
         for (const part of parts) {
-          const made = await write(groupPages, part.count, part.mix, asked(), guide, part.model, token, person);
+          const made = await write(groupPages, part.count, part.mix, asked(), guide, part.model, token, person, runner);
           if (part.model === QUESTION_MODELS.easy) {
-            const checked = await blindCheck(groupPages, made, token, person);
+            const checked = await blindCheck(groupPages, made, token, person, runner);
             written.push(...checked.kept);
             failed.push(...checked.failed.map((q) => ({ page: q.page, level: q.level, question: q.question, pages: r.pages })));
           } else written.push(...made);
@@ -223,8 +225,9 @@ export function questionRounds(options) {
 
   const rewritesRound = {
     name: 'rewrites',
-    async run({ pages, carry, plan, person }) {
+    async run({ pages, carry, plan, person, meter }) {
       const token = tokenFor(person);
+      const runner = meter ? metered(run, meter, 'practice-set') : run;
       const byPage = new Map((carry.readings ?? []).map((r) => [r.page, r]));
       const text = new Map(pages.map((p) => [p.page, pageForQuestions(p, byPage.get(p.page)?.reading)]));
       const questions = [...carry.questions];
@@ -237,7 +240,7 @@ export function questionRounds(options) {
       for (const failed of groups.values()) {
         const levels = [1, 2, 3].map((l) => failed.filter((f) => f.level === l).length);
         const avoid = [...plan.questions.avoid, ...questions.map((q) => q.question), ...failed.map((f) => f.question)];
-        const made = await write(failed[0].pages.map((n) => text.get(n)), failed.length, { choice: levels, short: 0 }, avoid, plan.questions.guide, QUESTION_MODELS.rewrite, token, person);
+        const made = await write(failed[0].pages.map((n) => text.get(n)), failed.length, { choice: levels, short: 0 }, avoid, plan.questions.guide, QUESTION_MODELS.rewrite, token, person, runner);
         questions.push(...made);
       }
       return { carry: { readings: carry.readings ?? [], questions } };
@@ -257,14 +260,15 @@ export function mapRound(options) {
   const log = options.log ?? (() => {});
   return {
     name: 'map',
-    async run({ map, person }) {
+    async run({ map, person, meter }) {
       const who = people.find((p) => p.label === person);
       if (!who) throw new Error('Nobody to run this as.');
       const prompt = MAP_JOB.prompt(map);
+      const runner = meter ? metered(run, meter, 'map-topics') : run;
       let problem;
       for (let attempt = 1; attempt <= 2; attempt++) {
         try {
-          const text = await run({
+          const text = await runner({
             prompt,
             system: systemPrompt(),
             token: who.token,

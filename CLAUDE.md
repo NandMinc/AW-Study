@@ -110,7 +110,8 @@ TypeScript, React 19, Vite 8 (with vite-plugin-pwa), Vitest, Playwright. Node 24
 - `src/ai/`: the app's side of AI. `AiBackend` (every AI job goes through it, and `status()`, the
   helper's `/ai/whoami` for Settings' sign-in check), `HttpAiBackend`
   (our helper at `/ai/`), `FakeAiBackend` (tests and development), `check.ts` (replies are
-  checked on the device before use) and `style.ts` (what the exam style job is sent, cut to fit; #121).
+  checked on the device before use) and `style.ts` (what the exam style job is sent, cut to fit; #121). `usage.ts`
+  (#208): the helper's `usage` list checked, turned into `UsageInput` records, and totalled for the developer panel.
 - `src/ui/`: the screens (React). `route.ts` (hash routes, no router library), `store-context.ts`
   (the store reaches screens through React context). Three main pages behind `NavBar` (#68): `TasksScreen`
   (`#/`, the home page: today's checklist), `ClassesScreen` (`#/classes`: a heading and `ClassMenu` per class, a date button per lecture to fill in,
@@ -158,7 +159,8 @@ TypeScript, React 19, Vite 8 (with vite-plugin-pwa), Vitest, Playwright. Node 24
   server (its own modules only) that checks the Cloudflare Access token, picks the person's own
   Claude Code token and runs `claude -p` with no tools (`helper/claude.mjs`). Tests in
   `tests/helper/` with a fake `claude`; never a real token in tests or CI. `helper/mapping.mjs` (#203): the `map` job
-  (`POST /ai/map`), a class's files into its next topic map with stable ids and lineage.
+  (`POST /ai/map`), a class's files into its next topic map with stable ids and lineage. `helper/usage.mjs` (#208):
+  every Claude Code run counted (tokens in and out, model, time), totalled per job kind and model.
 - `sync/` (#95): the sync server, its own image `ghcr.io/nandminc/aw-study-sync` (Node's own modules, `node:sqlite`), at `/api/`:
   Google sign-in (`google.mjs`), accounts and sessions (`app.mjs`, `db.mjs`, numbered schema steps). Tests in `tests/sync/`
   with a fake Google; never real Google credentials in tests or CI. The app's side is `src/sync/` (Settings' Account box).

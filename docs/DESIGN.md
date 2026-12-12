@@ -300,6 +300,9 @@ request size, a time limit); the sign-in tokens are created and installed by Mat
 
 **In the app**, every AI job goes through one `AiBackend` interface; tests use a fake, so CI never spends usage or sends
 data. Each AI reply carries its token counts, and the device keeps a **usage record** per job for the developer panel.
+How they're counted (#208): every Claude Code run, an unusable answer asked for again included (it cost tokens), totalled
+per job kind and model, so a page Haiku read and Sonnet read again is two entries; they come back as `usage` beside the
+answer (a failure's too) and inside each sealed background result, and the device stores one record per entry.
 
 **Models by difficulty** (#151, Nathan): Haiku 5.5 first, Sonnet 5.5 for the hard part (hard pages, level 3, short
 answers, failed blind checks, marking and Ask Claude). The helper chooses the model, never the student. Measured costs
