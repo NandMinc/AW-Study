@@ -84,6 +84,7 @@ slides" and "M6: AI helper and quizzes":
 | App icon in the new colours: green on dark grey | #187 | Matt's Claude | `public/icons/` (the SVG and its PNGs), the background in `tools/make-icons.mjs`, the icon part of `docs/design/README.md` | **Done** (PR #188) |
 | Black box rebuild, task 1: the design PR (DESIGN.md rewritten, SECURITY.md's AI paths, CLAUDE.md) | #199 | Matt's Claude | `docs/DESIGN.md`, `docs/SECURITY.md` (the AI section, the background-work passages, backups), `CLAUDE.md` (the product paragraph, the schedule and AI rules), this file | **Done** (PR #200). Tasks 2-13: issues to make from DESIGN's Build order |
 | Black box task 2: the contracts | #201 | Matt's Claude | new `src/types/box.ts` (+ test), SECURITY.md's "After the black box rebuild" table and backup version 2, a Layout line in CLAUDE.md | **Done** (PR #213) |
+| Black box task 7: quiz assembly and length | #206 | Matt's Claude | new `src/box/quiz.ts` (+ test), the assembly numbers in `src/box/rules.ts`, a Layout line in CLAUDE.md, DESIGN section 6's "As built" | **Done** (this PR) |
 | Rebuild: auto-update off for the Honed apps until task 13 (docs) | #214 | Nathan's Claude | the Update lines in `CLAUDE.md`, `docs/DESIGN.md` and this file | **Done** (this PR) |
 | UI design reference (`docs/design/`): the Tasks and Classes screens, colours, nav bar | #66 | Nathan's Claude | `docs/design/` | **Done** (this PR). The restyle follows in its own issues, in the README's order |
 | Design: read pictures at upload, and choose models by difficulty (reading and quizzes) | #151 | Nathan's Claude | `docs/DESIGN.md` ("Reading pictures and choosing models", a line of "Decisions so far") | **Done** (PR #152, Matt's OK). Built in its own issues, in the design's build order |
@@ -192,6 +193,15 @@ the "Test and publish" run on `main` to finish, then press Update.
 
 ## Log (newest first)
 
+- **Dec 12 (#206):** Task 7, quiz assembly, in `src/box/quiz.ts`. `assembleQuiz` serves due topics (lowest recall
+  first), weak ones (their last quiz under 60%), the frontier's probes (2 level-1 questions each, together), new topics
+  and one check on a known topic, a question per topic per round up to 4 each; other active topics fill a quiz that's
+  still short. Levels are drawn from the stage's shares around the topic's level; a known topic's first is level 3 (the
+  anchor). The length starts at 8, +1 per topic due, shorter after good scores, for hard material or late at night,
+  longer after poor scores, within 5-25; a class short of questions gets a shorter quiz, never a made-up one.
+  `adjustQuiz`, after each answer, ends early (90% after 60% of the plan) or adds 3 at the end under 60%, on what was
+  missed a level lower. Seeded, so the same inputs give the same plan; every pick and change says why. 37 of 37
+  deliberate breaks caught. Give exam (#210) reuses `questionPool`, `levelFor` and `seeded` with EXAM_MIN/EXAM_MAX.
 - **Dec 12 (#205):** Task 6, the learner model, in `src/box/` (`ts-fsrs` 6, MIT). One FSRS review per topic per quiz
   at its end, graded from that topic's answers weighted by level; the level beside it (3 right in a row up, a wrong one
   at or below it down, one level a quiz at most); stages; `replay` rebuilds every state from the attempts through merges
