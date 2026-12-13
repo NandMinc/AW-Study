@@ -1,9 +1,12 @@
 // The class list (#/, the home page; #209, DESIGN "What the student sees"): each class one tap from its quiz. A class
 // with no files yet asks for one, and one whose files are still being prepared (no questions to ask yet) says so;
-// either tap opens the class, where its files are added. Adding a class takes a name only (DESIGN default).
+// either tap opens the class, where its files are added. Adding a class takes a name only (DESIGN default). The
+// first run's Getting started checklist and tour (#136) sit on top.
 import { useState, type FormEvent } from 'react';
 import { COURSE_NAME_MAX } from '../db/box';
 import type { Course } from '../types/box';
+import { GettingStarted } from './GettingStarted';
+import type { StartProgress } from './getting-started';
 import { readiness, type ClassReadiness } from './quiz-run';
 import { href } from './route';
 import { useStore } from './store-context';
@@ -15,11 +18,23 @@ const STATUS: Record<ClassReadiness, string> = {
   ready: 'Tap for a quiz',
 };
 
-export function ClassesScreen() {
+export function ClassesScreen({ tour = false }: { tour?: boolean }) {
   const store = useStore();
   const { data, error, reload } = useLoad(async () => {
     const courses = await store.listCourses();
-    return Promise.all(courses.map(async (course) => ({ course, ready: await readiness(store, course.id) })));
+    const rows = await Promise.all(
+      courses.map(async (course) => {
+        const [ready, files, attempts] = await Promise.all([readiness(store, course.id), store.listFiles(course.id), store.listAttempts(course.id)]);
+        return { course, ready, files: files.length, quizzed: attempts.length > 0 };
+      }),
+    );
+    const start: StartProgress = {
+      classes: rows.length,
+      withFiles: rows.filter((r) => r.files > 0).length,
+      quizzed: rows.some((r) => r.quizzed),
+      courseId: (rows.find((r) => r.files === 0) ?? rows[0])?.course.id ?? null,
+    };
+    return { rows, start };
   }, [store]);
   const [adding, setAdding] = useState(false);
 
@@ -31,9 +46,10 @@ export function ClassesScreen() {
       <h2 id="classes-title" className="page-title">
         Classes
       </h2>
-      {data.length === 0 && !adding && <p className="muted" data-testid="classes-empty">No classes yet. Add one to get started.</p>}
+      <GettingStarted start={data.start} tour={tour} onAddClass={() => setAdding(true)} />
+      {data.rows.length === 0 && !adding && <p className="muted" data-testid="classes-empty">No classes yet. Add one to get started.</p>}
       <ul className="list" aria-label="Your classes">
-        {data.map(({ course, ready }) => (
+        {data.rows.map(({ course, ready }) => (
           <ClassRow key={course.id} course={course} ready={ready} />
         ))}
       </ul>
@@ -46,7 +62,7 @@ export function ClassesScreen() {
           }}
         />
       ) : (
-        <button type="button" className={data.length === 0 ? 'round primary' : 'round'} aria-label="Add a class" onClick={() => setAdding(true)}>
+        <button type="button" className={data.rows.length === 0 ? 'round primary' : 'round'} aria-label="Add a class" onClick={() => setAdding(true)}>
           +
         </button>
       )}

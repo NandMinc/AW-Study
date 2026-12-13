@@ -84,7 +84,7 @@ slides" and "M6: AI helper and quizzes":
 | App icon in the new colours: green on dark grey | #187 | Matt's Claude | `public/icons/` (the SVG and its PNGs), the background in `tools/make-icons.mjs`, the icon part of `docs/design/README.md` | **Done** (PR #188) |
 | Black box rebuild, task 1: the design PR (DESIGN.md rewritten, SECURITY.md's AI paths, CLAUDE.md) | #199 | Matt's Claude | `docs/DESIGN.md`, `docs/SECURITY.md` (the AI section, the background-work passages, backups), `CLAUDE.md` (the product paragraph, the schedule and AI rules), this file | **Done** (PR #200). Tasks 2-13: issues to make from DESIGN's Build order |
 | Black box task 2: the contracts | #201 | Matt's Claude | new `src/types/box.ts` (+ test), SECURITY.md's "After the black box rebuild" table and backup version 2, a Layout line in CLAUDE.md | **Done** (PR #213) |
-| Black box task 10: the new screens, step 1 (class list, a class's files and upload, the quiz) | #209 | Matt's Claude | `src/ui/` (`ClassesScreen`, new `ClassScreen`, `QuizScreen`, `quiz-run.ts`, `upload.ts`, the class and quiz routes and their motion), the screens in `src/App.tsx`, new `tests/browsers/classes.spec.ts` | **In review** (this PR). Step 2: the tour and Getting started; the quiz's browser test once #203 and #204 put questions on the device |
+| Black box task 10: the new screens, step 1 (class list, a class's files and upload, the quiz) | #209 | Matt's Claude | `src/ui/` (`ClassesScreen`, new `ClassScreen`, `QuizScreen`, `quiz-run.ts`, `upload.ts`, the class and quiz routes and their motion), the screens in `src/App.tsx`, new `tests/browsers/classes.spec.ts` | Step 1 **done** (PR #228); step 2, the tour and Getting started (`GettingStarted`, `getting-started.ts`, the tour flags in `playwright.config.ts`, `first-run.spec.ts`), **in review** (this PR). Left: the quiz's browser test once #203 and #204 put questions on the device |
 | Black box task 7: quiz assembly and length | #206 | Matt's Claude | new `src/box/quiz.ts` (+ test), the assembly numbers in `src/box/rules.ts`, a Layout line in CLAUDE.md, DESIGN section 6's "As built" | **Done** (this PR) |
 | Rebuild: auto-update off for the Honed apps until task 13 (docs) | #214 | Nathan's Claude | the Update lines in `CLAUDE.md`, `docs/DESIGN.md` and this file | **Done** (this PR) |
 | UI design reference (`docs/design/`): the Tasks and Classes screens, colours, nav bar | #66 | Nathan's Claude | `docs/design/` | **Done** (this PR). The restyle follows in its own issues, in the README's order |
@@ -194,6 +194,12 @@ the "Test and publish" run on `main` to finish, then press Update.
 
 ## Log (newest first)
 
+- **Dec 12 (#209, step 2):** The first run for the new flow: the tour (Your classes, Its files, Quizzes) opens by
+  itself once for someone with no classes, and from Settings' Help (`#/tour`); Getting started on the class list
+  (add a class, add its files, take a first quiz) ticks itself from the data and links on. New device keys
+  (`honed:box-tour-seen`, `honed:box-getting-started-skipped`), so whoever saw the prototype's tour sees this one;
+  every browser test but `first-run.spec.ts` starts with them set (`playwright.config.ts`, as before #202). 10 of 10
+  deliberate breaks caught.
 - **Dec 12 (#209, step 1):** The new screens. The class list (home): each class one tap from its quiz once it has
   questions; before that, the tap opens the class, and the row says "Add a file to start" or "Still being prepared".
   A class (`#/class/<id>`): its files, **Add files** (one or many PDFs, each read and sorted on the device with

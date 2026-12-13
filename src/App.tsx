@@ -108,7 +108,7 @@ function Screen({
 }) {
   return (
     <>
-      {route.name === 'classes' && <ClassesScreen key={dataVersion} />}
+      {route.name === 'classes' && <ClassesScreen key={dataVersion} tour={route.tour ?? false} />}
       {route.name === 'class' && <ClassScreen key={`${route.courseId}:${dataVersion}`} courseId={route.courseId} />}
       {route.name === 'quiz' && <QuizScreen key={route.courseId} courseId={route.courseId} />}
       {route.name === 'settings' && <SettingsScreen onLock={onLock} onReplaced={onReplaced} />}

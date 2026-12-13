@@ -29,5 +29,6 @@ describe('pageMotion', () => {
     expect(pageMotion(classes, missing)).toBe('fade');
     expect(pageMotion(classes, classes)).toBeNull();
     expect(pageKey(settings)).toBe('settings');
+    expect(pageMotion(classes, { name: 'classes', tour: true })).toBeNull();
   });
 });
