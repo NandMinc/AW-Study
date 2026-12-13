@@ -1,7 +1,7 @@
-// The first run on Tasks (#136): the Getting started checklist (a class, a lecture's slides, a first study
-// session; each ticks itself from the data, and each not done links to where to do it), and the tour of the main
-// ideas, which opens by itself once for someone with no classes, and again from Settings (#/tour). The rules are
-// in ./getting-started.ts.
+// The first run on the class list (#136, rewritten for the black box in #209): the Getting started checklist (a
+// class, its files, a first quiz; each ticks itself from the data, and each not done links to where to do it), and
+// the tour of the main ideas, which opens by itself once for someone with no classes, and again from Settings
+// (#/tour). The rules are in ./getting-started.ts.
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { APP_NAME } from '../brand';
 import {
@@ -19,8 +19,8 @@ import {
 } from './getting-started';
 import { go, href } from './route';
 
-/** `tour`: opened from Settings ("How Honed works", #/tour). */
-export function GettingStarted({ start, tour = false }: { start: StartProgress; tour?: boolean }) {
+/** `tour`: opened from Settings ("How it works", #/tour). `onAddClass`: the first step's link opens the class form. */
+export function GettingStarted({ start, tour = false, onAddClass }: { start: StartProgress; tour?: boolean; onAddClass: () => void }) {
   const [skipped, setSkipped] = useState(() => readFlag(deviceStorage(), CHECKLIST_SKIPPED_KEY));
   const [touring, setTouring] = useState(() => tour || tourByItself(start, readFlag(deviceStorage(), TOUR_SEEN_KEY)));
   useEffect(() => {
@@ -30,7 +30,7 @@ export function GettingStarted({ start, tour = false }: { start: StartProgress; 
   const closeTour = () => {
     setFlag(deviceStorage(), TOUR_SEEN_KEY);
     setTouring(false);
-    if (tour) go({ name: 'tasks' });
+    if (tour) go({ name: 'classes' });
   };
 
   return (
@@ -42,7 +42,7 @@ export function GettingStarted({ start, tour = false }: { start: StartProgress; 
             {startSteps(start).map((s) => (
               <li key={s.id} className={s.done ? 'done' : ''} data-testid="start-step">
                 <span className="start-mark">{s.done ? <Tick label="Done" /> : <span aria-hidden="true">·</span>}</span>
-                <Step id={s.id} done={s.done} start={start} />
+                <Step id={s.id} done={s.done} start={start} onAddClass={onAddClass} />
               </li>
             ))}
           </ol>
@@ -68,28 +68,28 @@ export function GettingStarted({ start, tour = false }: { start: StartProgress; 
   );
 }
 
-function Step({ id, done, start }: { id: StepId; done: boolean; start: StartProgress }) {
+function Step({ id, done, start, onAddClass }: { id: StepId; done: boolean; start: StartProgress; onAddClass: () => void }) {
   switch (id) {
     case 'class':
       return (
         <span className="start-text">
-          Add your first class, with when it meets.{' '}
-          {!done && <a href={href({ name: 'classes', adding: true })}>Add a class</a>}
+          Add your first class.{' '}
+          {!done && (
+            <button type="button" className="link" onClick={onAddClass}>
+              Add a class
+            </button>
+          )}
         </span>
       );
-    case 'lecture':
+    case 'files':
       return (
         <span className="start-text">
-          After a lecture, add its slides and what it covered.{' '}
-          {!done && start.courseId && <a href={href({ name: 'class', courseId: start.courseId })}>Add what a lecture covered</a>}
+          Add its files: slides, handouts, past exams, as PDFs.{' '}
+          {!done && start.courseId && <a href={href({ name: 'class', courseId: start.courseId })}>Add files</a>}
         </span>
       );
-    case 'study':
-      return (
-        <span className="start-text">
-          Do your first study session: it’s on this page from the day after the lecture. Press Start.
-        </span>
-      );
+    case 'quiz':
+      return <span className="start-text">Take your first quiz: tap the class once its questions are ready.</span>;
   }
 }
 

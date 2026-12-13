@@ -1,26 +1,28 @@
-// The first run (#136, DESIGN "First run", steps 2-4): a short tour of the main ideas, then a Getting started
-// checklist on Tasks that ticks itself from the data (a class, a lecture's slides, a first study session). Pure,
-// with tests. Whether the tour was seen and whether the checklist was skipped are device settings, not the user's
-// data (like the theme, src/ui/theme.ts): localStorage, outside the encrypted store, never synced.
+// The first run (#136, rewritten for the black box in #209): a short tour of the main ideas, then a Getting started
+// checklist on the class list that ticks itself from the data (a class, its files, a first quiz). Pure, with tests.
+// Whether the tour was seen and whether the checklist was skipped are device settings, not the user's data (like the
+// theme, src/ui/theme.ts): localStorage, outside the encrypted store, never synced. The keys are new with the
+// rebuild, so someone who saw the prototype's tour sees this one.
 import { APP_NAME } from '../brand';
 
-/** How far along a new user is, from the store (src/ui/planning.ts). */
+/** How far along a new user is, from the store. */
 export interface StartProgress {
   classes: number;
-  lectures: number;
-  /** Any study session or quiz done, ever. */
-  studied: boolean;
-  /** Where "add what a lecture covered" goes: the first class without a lecture, else the first class. */
+  /** Classes with at least one file. */
+  withFiles: number;
+  /** Any quiz finished, ever. */
+  quizzed: boolean;
+  /** Where "add its files" goes: the first class without files, else the first class. */
   courseId: string | null;
 }
 
-export type StepId = 'class' | 'lecture' | 'study';
+export type StepId = 'class' | 'files' | 'quiz';
 
 export function startSteps(p: StartProgress): { id: StepId; done: boolean }[] {
   return [
     { id: 'class', done: p.classes > 0 },
-    { id: 'lecture', done: p.lectures > 0 },
-    { id: 'study', done: p.studied },
+    { id: 'files', done: p.withFiles > 0 },
+    { id: 'quiz', done: p.quizzed },
   ];
 }
 
@@ -38,20 +40,20 @@ export function tourByItself(p: StartProgress, seen: boolean): boolean {
 export const TOUR: { title: string; text: string }[] = [
   {
     title: 'Your classes',
-    text: `Tell ${APP_NAME} when each class meets: the days, the time and how long. Add exam dates too, and it gets you ready for them.`,
+    text: 'Add each class you’re taking. A name is all it needs.',
   },
   {
-    title: 'After each lecture',
-    text: `Add the lecture’s slides (a PDF) and the part it covered, like slides 21–30. ${APP_NAME} plans when to study them, and its AI writes quiz questions from them.`,
+    title: 'Its files',
+    text: `Add the class’s files as PDFs: slides, handouts, past exams. One lecture at a time or the whole term at once. Claude reads them in the background and writes practice questions.`,
   },
   {
-    title: 'Every day',
-    text: 'Press Start on Tasks: study the slides, then take a short quiz. Your score decides when each part comes back: what you know well waits longer, what you don’t comes back sooner.',
+    title: 'Quizzes',
+    text: `Tap a class for a quiz. It starts at once, even offline. ${APP_NAME} picks the questions and how many: what you’re weakest on comes first, and new topics come in a few at a time as you keep up.`,
   },
 ];
 
-export const TOUR_SEEN_KEY = 'honed:tour-seen';
-export const CHECKLIST_SKIPPED_KEY = 'honed:getting-started-skipped';
+export const TOUR_SEEN_KEY = 'honed:box-tour-seen';
+export const CHECKLIST_SKIPPED_KEY = 'honed:box-getting-started-skipped';
 
 export function readFlag(storage: Pick<Storage, 'getItem'> | null, key: string): boolean {
   try {

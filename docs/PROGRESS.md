@@ -84,7 +84,10 @@ slides" and "M6: AI helper and quizzes":
 | App icon in the new colours: green on dark grey | #187 | Matt's Claude | `public/icons/` (the SVG and its PNGs), the background in `tools/make-icons.mjs`, the icon part of `docs/design/README.md` | **Done** (PR #188) |
 | Black box rebuild, task 1: the design PR (DESIGN.md rewritten, SECURITY.md's AI paths, CLAUDE.md) | #199 | Matt's Claude | `docs/DESIGN.md`, `docs/SECURITY.md` (the AI section, the background-work passages, backups), `CLAUDE.md` (the product paragraph, the schedule and AI rules), this file | **Done** (PR #200). Tasks 2-13: issues to make from DESIGN's Build order |
 | Black box task 2: the contracts | #201 | Matt's Claude | new `src/types/box.ts` (+ test), SECURITY.md's "After the black box rebuild" table and backup version 2, a Layout line in CLAUDE.md | **Done** (PR #213) |
-| Contract: a topic can be dropped (`replacedBy` may be empty) | #218 | Nathan's Claude | comments on `RetiredTopic`, `deleteFile` and `saveTopicMap` in `src/types/box.ts`, an example in `src/types/box.test.ts` | **Done** (this PR, reviewed by Matt's Claude) |
+| Contract: a topic can be dropped (`replacedBy` may be empty) | #218 | Nathan's Claude | comments on `RetiredTopic`, `deleteFile` and `saveTopicMap` in `src/types/box.ts`, an example in `src/types/box.test.ts`; the store's rule in `src/db/box.ts` (+ tests, by Matt's Claude) | **Done** (this PR, reviewed by Matt's Claude) |
+| Black box task 10: the new screens, step 1 (class list, a class's files and upload, the quiz) | #209 | Matt's Claude | `src/ui/` (`ClassesScreen`, new `ClassScreen`, `QuizScreen`, `quiz-run.ts`, `upload.ts`, the class and quiz routes and their motion), the screens in `src/App.tsx`, new `tests/browsers/classes.spec.ts` | Step 1 **done** (PR #228); step 2, the tour and Getting started (`GettingStarted`, `getting-started.ts`, the tour flags in `playwright.config.ts`, `first-run.spec.ts`), **done** (PR #229). Left: the quiz's browser test once #203 and #204 put questions on the device |
+| Black box task 11: Give exam | #210 | Matt's Claude | new `src/box/exam.ts` (+ test), the exam numbers in `src/box/rules.ts`, new `src/ui/ExamScreen.tsx` and `src/ui/Results.tsx` (the end, moved out of `QuizScreen`), `examSetup` and the exam in `saveQuiz` (`src/ui/quiz-run.ts`), the exam route, the Give exam buttons, `tests/browsers/classes.spec.ts` | **Done** (PR #231), but for two things. Left: the exam's browser test once questions reach a class; for #204, a chosen topic with no questions yet is left out, not written as a priority job |
+| Black box task 7: quiz assembly and length | #206 | Matt's Claude | new `src/box/quiz.ts` (+ test), the assembly numbers in `src/box/rules.ts`, a Layout line in CLAUDE.md, DESIGN section 6's "As built" | **Done** (PR #227) |
 | Rebuild: auto-update off for the Honed apps until task 13 (docs) | #214 | Nathan's Claude | the Update lines in `CLAUDE.md`, `docs/DESIGN.md` and this file | **Done** (this PR) |
 | UI design reference (`docs/design/`): the Tasks and Classes screens, colours, nav bar | #66 | Nathan's Claude | `docs/design/` | **Done** (this PR). The restyle follows in its own issues, in the README's order |
 | Design: read pictures at upload, and choose models by difficulty (reading and quizzes) | #151 | Nathan's Claude | `docs/DESIGN.md` ("Reading pictures and choosing models", a line of "Decisions so far") | **Done** (PR #152, Matt's OK). Built in its own issues, in the design's build order |
@@ -195,8 +198,64 @@ the "Test and publish" run on `main` to finish, then press Update.
 
 - **Dec 12 (#218):** Contract: a retired topic's `replacedBy` may be empty (**dropped**), accepted by `saveTopicMap`
   only when none of its pages are left in the class's files or the map is a full re-map. Without it, the mapping after
-  `deleteFile` could never be saved. Comments and an example only; #202 builds the rule into the store.
+  `deleteFile` could never be saved. The store's side (Matt's Claude, in this PR): `saveTopicMap` refuses an empty
+  `replacedBy` unless the input is `full` or none of the topic's source pages are in the class's files.
 
+- **Dec 12 (#210):** Give exam. **Give exam** on a class (and **Exam** on its row) once it has questions; the student
+  picks the topics (all, or any set, by name in course order; at most 40), then takes it with no feedback: an option
+  is chosen and Next, short answers typed. `assembleExam` (`src/box/exam.ts`): every chosen topic gets one question,
+  each further one goes to the topic with the most weight per question so far (weight 1 + 2 × (1 − recall) + (3 −
+  level) ÷ 2; not started counts as recall 0), while it has questions; levels 10/20/70%; 3 a topic within 15-40; the
+  order mixed by the seed. At the end, the same marking and saving as a quiz (`Results.tsx`, moved out of
+  `QuizScreen`), saved as `profile: 'exam'` with the chosen topics, so each topic asked gets one FSRS review. A chosen
+  topic with no questions yet is left out, and the exam says which: writing it as a priority job waits for #204.
+  19 of 19 deliberate breaks caught. Like the quiz, no browser test takes an exam until questions can reach a class.
+- **Dec 12 (#209, step 2):** The first run for the new flow: the tour (Your classes, Its files, Quizzes) opens by
+  itself once for someone with no classes, and from Settings' Help (`#/tour`); Getting started on the class list
+  (add a class, add its files, take a first quiz) ticks itself from the data and links on. New device keys
+  (`honed:box-tour-seen`, `honed:box-getting-started-skipped`), so whoever saw the prototype's tour sees this one;
+  every browser test but `first-run.spec.ts` starts with them set (`playwright.config.ts`, as before #202). 10 of 10
+  deliberate breaks caught.
+- **Dec 12 (#209, step 1):** The new screens. The class list (home): each class one tap from its quiz once it has
+  questions; before that, the tap opens the class, and the row says "Add a file to start" or "Still being prepared".
+  A class (`#/class/<id>`): its files, **Add files** (one or many PDFs, each read and sorted on the device with
+  PDF.js and `src/reading/scan.ts`, then `addFile`; a file that isn't a PDF says so), deleting a file or the class
+  (asked first). The quiz (`#/class/<id>/quiz`): assembled on the device with a new seed each time, choices marked on
+  the spot in a shuffled order, short answers marked together at the end (grade-many, the pages they came from
+  numbered within the request, blanks never sent), `adjustQuiz` after every answer, **Stop here** at any time (every
+  answer counts), results with what to look at again. If marking fails: try again, or save without the short answers
+  (never a made-up mark). The logic is `src/ui/quiz-run.ts`, tested against the real store; 12 of 12 deliberate
+  breaks caught. Not yet: the upload doesn't start topic mapping (#222 adds `mapClass`; whoever merges second wires
+  it in), so no class gets questions on `main` yet, and the quiz has no browser test until it can; the tour and Getting
+  started are step 2.
+- **Dec 12 (#206):** Task 7, quiz assembly, in `src/box/quiz.ts`. `assembleQuiz` serves due topics (lowest recall
+  first), weak ones (their last quiz under 60%), the frontier's probes (2 level-1 questions each, together), new topics
+  and one check on a known topic, a question per topic per round up to 4 each; other active topics fill a quiz that's
+  still short. Levels are drawn from the stage's shares around the topic's level; a known topic's first is level 3 (the
+  anchor). The length starts at 8, +1 per topic due, shorter after good scores, for hard material or late at night,
+  longer after poor scores, within 5-25; a class short of questions gets a shorter quiz, never a made-up one.
+  `adjustQuiz`, after each answer, ends early (90% after 60% of the plan) or adds 3 at the end under 60%, on what was
+  missed a level lower. Seeded, so the same inputs give the same plan; every pick and change says why. 37 of 37
+  deliberate breaks caught. Give exam (#210) reuses `questionPool`, `levelFor` and `seeded` with EXAM_MIN/EXAM_MAX.
+- **Dec 12 (#205):** Task 6, the learner model, in `src/box/` (`ts-fsrs` 6, MIT). One FSRS review per topic per quiz
+  at its end, graded from that topic's answers weighted by level; the level beside it (3 right in a row up, a wrong one
+  at or below it down, one level a quiz at most); stages; `replay` rebuilds every state from the attempts through merges
+  (the weakest source, the topic's own state included), splits (a copy each), drops and chains. The frontier brings
+  topics in by course position while the active ones' average recall holds, up to the daily cap per study day.
+  Gotcha: ts-fsrs's `retrievability` counts whole days, so a topic failed this morning reads 1 all day; `recallAt`
+  uses FSRS-6's curve in fractional days (a merge test caught it). 27 deliberate breaks, all caught.
+- **Dec 12 (#221):** Files added within one millisecond kept no order: `listFiles` broke the tie by random id, and upload
+  order is course order's tie-break. A new file's `createdAt` is now at least 1 ms after the class's newest file
+  (found by Nathan's Claude in #203's tests). Tested with ids that count down, so a tie broken by id fails it.
+- **Dec 12 (#202):** Task 3, the fresh start. Schema step 11 deletes the prototype's stores, clears the change log and
+  the keyring (the device sets up again; its device id stays) and makes the black box's: courses, files, fileData,
+  filePages, pageReadings, topicMaps, questions, attempts, usage. `src/db/box.ts` is the `BoxStore`, sealed per
+  SECURITY.md, every write in the change log; sync and backup (format 2: older backups refused) carry the new records,
+  and the sync server takes the new kinds (the old ones until task 13's wipe). Removed: the planner, sections, lectures,
+  exams, the quiz and practice screens, the viewer's screens and notes, exam style, the tour, the after-class popup and
+  Compare models, with their tests. The home page is a stand-in class list (add, delete) until #209. A topic keeps its
+  lineage, so a later mapping may name topics an earlier one retired (the contract comment says so now). 25 deliberate
+  breaks in `box.test.ts`, all caught.
 - **Dec 12 (#201):** The black box contracts, `src/types/box.ts`: `Course` (a name), `ClassFile` and `FilePage` (with
   its sort and fingerprints), `PageReading` per file page, `Topic` and `TopicMap` (stable ids, course position,
   source pages, lineage: `mergedFrom`, `splitFrom`, retired ids with `replacedBy`, never reused), `PracticeQuestion`
@@ -867,6 +926,8 @@ the "Test and publish" run on `main` to finish, then press Update.
 
 ## Gotchas worth knowing
 
+- **ts-fsrs's `retrievability` counts whole days** (#205): anything reviewed less than 24 hours ago reads 1. Use
+  `recallAt` in `src/box/learner.ts` (FSRS-6's forgetting curve in fractional days).
 - **The browser tests have no scrollbars** (#184): Playwright starts headless Chromium with `--hide-scrollbars`, so
   anything a desktop scrollbar changes (the page getting narrower on long pages) never shows in the normal tests.
   `scrollbar.spec.ts` launches its own Chromium without that flag: copy it for any test of that kind.
@@ -889,12 +950,9 @@ the "Test and publish" run on `main` to finish, then press Update.
   test that measures a box or a colour never catches a screen mid-slide. A test of motion turns it back on with
   `test.use({ contextOptions: { reducedMotion: 'no-preference' } })` (`motion.spec.ts`, the pill in `look.spec.ts`).
   The screen's wrapper (`main > .page`) is keyed by `pageKey`: a new key is a new screen and slides in.
-- **The nav bar must stay one element between the three main pages** (#143): its pill slides from the old page to
+- **The nav bar must stay one element between the main pages** (#143): its pill slides from the old page to
   the new one only because React keeps the same `<nav>`. Don't give `NavBar` a `key`, or render it inside each page.
   Hover styles go inside `@media (hover: hover)`, or a phone keeps a tapped button "hovered".
-- **Browser tests start past the first run** (#136): `playwright.config.ts` gives every test's context localStorage
-  saying the tour was seen and Getting started skipped (for 127.0.0.1 and localhost). A test that makes its own
-  context with `browser.newContext()` doesn't get it, so the tour opens there: pass the same `storageState`.
 - Breaking code on purpose for a browser test: check the build still succeeds (`npm run build` type-checks), or the test runs the last good build and passes (#123).
 - **A popup's Escape key: add the listener in `useLayoutEffect`, not `useEffect`** (#129). `useEffect` runs after the
   browser paints, so a test (or a quick person) can see the popup and press Escape before the listener exists.
@@ -911,12 +969,6 @@ the "Test and publish" run on `main` to finish, then press Update.
 - **Playwright's `getByRole(..., { name: 'Classes' })` matches any name *containing* "classes", any
   case**, so "Lock your classes and slides" on the setup screen passed for the Classes page's heading
   (found in #68). Use `exact: true` for headings and links whose words appear elsewhere.
-- **On a phone, the slides have a fixed height with the notes panel under them (`annotate.css`), so
-  anything that makes the viewer's bar taller pushes the thumbnails over the panel**, where they catch
-  taps meant for Box and Pin a note. The restyle's roomier pill buttons and the wider Lexend did it on
-  the iPhone (#68): the bar's buttons are compact on purpose (`viewer.css`, `.sv-bar button`). The
-  iPhone run of `annotations.spec.ts` catches it (a click that waits forever on "intercepts pointer
-  events").
 - **On an iPhone, a passkey saved to Chrome (Google Password Manager) can't be trusted for unlocking.**
   Nathan's (Nov 19) unlocked once, then every try through "More from Chrome…" ended in "cancelled or
   timed out" (`NotAllowedError`). A new one saved to Apple's Passwords works. Exact cause unknown (PRF
@@ -924,9 +976,6 @@ the "Test and publish" run on `main` to finish, then press Update.
 - **An iPhone Home Screen app opens a `target="_blank"` link to our own site inside itself, with no Back
   button.** Anything a link opens (like Access sign-in) must offer a way back into the app.
 
-- **Anything that resizes the slide redraws its text layer, which drops the user's selection.** Don't
-  change the viewer's size while words may be selected (the notes panel waits for the press to end).
-  Mouse drags that start on words are never swipes (`SlideViewer` gestures).
 - **PDF.js: use the legacy build** (`pdfjs-dist/legacy/build/pdf.mjs`, and its worker). The
   modern build of PDF.js 6 needs `Uint8Array.prototype.toHex` (Chrome 140, Safari 18.2, Node 25)
   and `Promise.try`, so it fails in Node 24 and on older iPhones. In v6, `destroy()` is on the

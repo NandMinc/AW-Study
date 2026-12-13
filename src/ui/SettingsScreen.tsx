@@ -1,22 +1,17 @@
 // Settings: the colours (Phone, Light or Dark: a setting for this device, src/ui/theme.ts), how you unlock (change or add the passphrase, add or remove passkeys, a new recovery
 // key) and Lock now. Every change that adds a way in asks you to prove it's you first. Removing a
 // passkey only asks "are you sure", and the store refuses to remove your last way in.
-// Backups and storage (#18) are their own section, src/backup/BackupSettings.tsx; AI sign-in and
-// Compare models are src/ui/AiSettings.tsx (#79).
+// Backups and storage (#18) are their own section, src/backup/BackupSettings.tsx; AI sign-in is
+// src/ui/AiSettings.tsx (#79).
 import { useState, type FormEvent } from 'react';
 import { BackupSettings } from '../backup/BackupSettings';
 import { AccountSettings } from '../sync/AccountSettings';
 import { GoogleUnlockSettings } from '../sync/GoogleUnlockSettings';
 import { SyncSettings } from '../sync/SyncSettings';
-import { AiSettings, loadCompareChoices } from './AiSettings';
+import { AiSettings } from './AiSettings';
 import { storageState } from '../backup/persist';
-import { deviceTimeZone, studyDay } from '../lib/studyDay';
-import type { StudySettings } from '../types/plan';
-import { DAY_START_HOUR } from './settings';
 import { ThisDevice } from './ThisDevice';
-import { href } from './route';
 import { APP_NAME } from '../brand';
-import { DAILY_MINUTES_MAX, DAILY_MINUTES_MIN } from '../db/plan';
 import { newRecoveryKey, wrapWithPasskey, wrapWithPassphrase, wrapWithRecoveryKey } from '../lib/crypto';
 import { createPasskey } from '../lib/passkey';
 import type { Keyring } from '../types/crypto';
@@ -30,6 +25,7 @@ import {
   usePrfSupported,
   useVault,
 } from './lock-parts';
+import { href } from './route';
 import { useStore } from './store-context';
 import { savedTheme, saveTheme, THEME_LABELS, THEMES, type Theme } from './theme';
 import { messageOf, useLoad } from './useLoad';
@@ -51,15 +47,8 @@ export function SettingsScreen({ onLock, onReplaced = () => {} }: { onLock: () =
   // the page doesn't grow under a tap as each one arrives (#92: on an iPhone the Restore button moved ~470 px
   // within 0.1 s of appearing, and a tap landed where it had been). They still load again on mount, as before.
   const { data: first, error: firstError } = useLoad(async () => {
-    const today = studyDay(new Date(), deviceTimeZone(), DAY_START_HOUR);
-    const [study, sync, choices, remembered, storage] = await Promise.all([
-      store.getStudySettings(),
-      store.getSyncState(),
-      loadCompareChoices(store, today),
-      vault.getRemembered(),
-      storageState().catch(() => undefined),
-    ]);
-    return { study, sync, choices, remembered, storage };
+    const [sync, remembered, storage] = await Promise.all([store.getSyncState(), vault.getRemembered(), storageState().catch(() => undefined)]);
+    return { sync, remembered, storage };
   }, [store, vault]);
   const [task, setTask] = useState<Task | null>(null);
   const [changeKey, setChangeKey] = useState<CryptoKey | null>(null);
@@ -96,7 +85,6 @@ export function SettingsScreen({ onLock, onReplaced = () => {} }: { onLock: () =
 
       <ThemeSetting />
 
-      <StudyTimeSetting initial={first.study} />
 
       <h3>How you unlock</h3>
       <ul className="list" aria-label="Ways to unlock">
@@ -155,7 +143,7 @@ export function SettingsScreen({ onLock, onReplaced = () => {} }: { onLock: () =
         </p>
       )}
 
-      <AiSettings initialChoices={{ value: first.choices }} />
+      <AiSettings />
 
       <AccountSettings />
 
@@ -177,8 +165,9 @@ export function SettingsScreen({ onLock, onReplaced = () => {} }: { onLock: () =
 
       <h3>Help</h3>
       <p>
-        <a href={href({ name: 'tasks', tour: true })}>How {APP_NAME} works</a> <span className="muted small">(the short tour from the first run)</span>
+        <a href={href({ name: 'classes', tour: true })}>How {APP_NAME} works</a> <span className="muted small">(the short tour from the first run)</span>
       </p>
+
 
       {removing && (
         <ConfirmDialog
@@ -415,40 +404,3 @@ function ThemeSetting() {
   );
 }
 
-/** The daily study minutes the planner fills (moved here from the Tasks page, which shows no times, #77). */
-function StudyTimeSetting({ initial }: { initial: StudySettings }) {
-  const store = useStore();
-  const { data, error } = useLoad(() => store.getStudySettings(), [store], { value: initial });
-  const [value, setValue] = useState<string | null>(null);
-  const [message, setMessage] = useState<{ text: string; problem: boolean } | null>(null);
-  if (error) return <p className="error">{error}</p>;
-  if (!data) return null;
-  const shown = value ?? String(data.dailyMinutes);
-  const save = async (e: FormEvent) => {
-    e.preventDefault();
-    try {
-      const saved = await store.saveStudySettings({ dailyMinutes: Number(shown) });
-      setMessage({ text: `Saved: ${saved.dailyMinutes} minutes a day.`, problem: false });
-    } catch (err) {
-      setMessage({ text: messageOf(err), problem: true });
-    }
-  };
-  return (
-    <>
-      <h3 id="study-time-title">Study time</h3>
-      <form className="row" noValidate onSubmit={save} aria-labelledby="study-time-title">
-        <label className="inline">
-          Minutes a day
-          <input type="number" inputMode="numeric" min={DAILY_MINUTES_MIN} max={DAILY_MINUTES_MAX} value={shown} onChange={(e) => setValue(e.target.value)} />
-        </label>
-        <button type="submit">Save</button>
-      </form>
-      {message && (
-        <p className={message.problem ? 'error' : 'muted small'} role={message.problem ? 'alert' : 'status'}>
-          {message.text}
-        </p>
-      )}
-      <p className="muted small">How much the planner puts on each day’s Tasks.</p>
-    </>
-  );
-}

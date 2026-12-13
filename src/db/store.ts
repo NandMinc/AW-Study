@@ -15,28 +15,18 @@
 // across tabs where available, a queue within this one), so nothing slips in between.
 //
 // The clock and ids come in as `deps` (the real ones by default), so tests can fix them. The
-// classes, lectures and slides themselves are in lectures.ts.
+// black box's records (classes, files, topics, questions, attempts, usage) are in box.ts (#202).
 import { decryptBytes, decryptRecord, encryptBytes, encryptRecord, recallKey, recordAad } from '../lib/crypto';
 import type { EncryptedRecord, Keyring, KeyringEntry, RememberedKey, UnlockMethod } from '../types/crypto';
-import type { LectureStore, Section } from '../types/lecture';
-import type { AnnotationStore } from '../types/annotation';
-import type { ReadingStore } from '../types/reading';
-import type { PlanStore } from '../types/plan';
-import type { QuizStore } from '../types/quiz';
-import type { ExamStyleStore } from '../types/style';
-import { annotationMethods } from './annotations';
-import { readingMethods } from './readings';
-import { lectureMethods, type FileSource } from './lectures';
-import { planMethods } from './plan';
-import { quizMethods } from './quiz';
-import { styleMethods } from './style';
+import type { BoxStore } from '../types/box';
+import { boxMethods, type FileSource } from './box';
 import { syncMethods, type SyncState, type WireChange } from './sync';
 import { workMethods, type WorkStore } from './work';
 import { DB_VERSION, openHonedDb, RECORD_STORES, type ChangeRecord, type HonedDb, type RecordStore } from './schema';
 
 export type StoreStatus = 'new' | 'locked' | 'unlocked';
 
-export interface StudyStore extends LectureStore, QuizStore, PlanStore, AnnotationStore, ExamStyleStore, ReadingStore, WorkStore {
+export interface StudyStore extends BoxStore, WorkStore {
   deviceId(): string;
 
   // --- The lock side (the screens' `Vault`, src/ui/vault.ts) ---
@@ -88,9 +78,9 @@ export interface StudyStore extends LectureStore, QuizStore, PlanStore, Annotati
   openFromSync(wire: WireChange[]): Promise<ChangeRecord[]>;
   applyRemote(changes: ChangeRecord[]): Promise<number>;
   filesToUpload(): Promise<string[]>;
-  sealedDeckFiles(deckId: string): Promise<{ pdf: EncryptedRecord; pages: EncryptedRecord | null } | null>;
-  markFilesUp(deckId: string): Promise<void>;
-  /** Where a deck's files come from when they aren't here (#108: the sync server), or null for nowhere. */
+  sealedFiles(fileId: string): Promise<{ pdf: EncryptedRecord; pages: EncryptedRecord | null } | null>;
+  markFilesUp(fileId: string): Promise<void>;
+  /** Where a file's bytes and pages come from when they aren't here (#108: the sync server), or null for nowhere. */
   setFileSource(source: FileSource | null): void;
   /** This device's key check (as stored; the account's must be the same). Null before setup. */
   getKeycheck(): Promise<EncryptedRecord | null>;
@@ -147,22 +137,14 @@ const realDeps: StoreDeps = {
 const READABLE: Record<RecordStore, readonly string[]> = {
   changes: ['seq', 'id', 'at', 'entity', 'entityId', 'op'],
   courses: ['id'],
-  exams: ['id', 'courseId', 'date'],
-  slideDecks: ['id', 'courseId'],
-  deckFiles: ['id'], // sealed as raw bytes (encryptBytes), see seal()
-  deckPages: ['id'],
-  lectures: ['id', 'courseId', 'date'],
-  sections: ['id', 'courseId', 'lectureId', 'deckId'], // + nextDue, copied from schedule
-  questions: ['id', 'courseId', 'sectionId'],
-  quizAttempts: ['id', 'courseId', 'sectionId'],
-  studySessions: ['id', 'courseId', 'sectionId'],
-  settings: ['id'],
-  annotations: ['id', 'courseId', 'deckId'],
-  materials: ['id', 'courseId'],
-  materialFiles: ['id'], // raw bytes, like deckFiles
-  materialPages: ['id'],
-  examStyles: ['id'], // examStyleId(the class)
-  pageReadings: ['id', 'courseId', 'deckId'], // pageReadingId(deck, page): the page is inside
+  files: ['id', 'courseId'],
+  fileData: ['id'], // sealed as raw bytes (encryptBytes), see seal()
+  filePages: ['id'],
+  pageReadings: ['id', 'courseId', 'fileId'], // pageReadingId(file, page): the page is in the id
+  topicMaps: ['id', 'courseId'], // topicMapId(the class)
+  questions: ['id', 'courseId'],
+  attempts: ['id', 'courseId'],
+  usage: ['id'],
 };
 const KEYCHECK_AAD = 'honed:v1:meta:keycheck';
 
@@ -245,8 +227,8 @@ function makeStore(db: HonedDb, device: string, deps: StoreDeps, keyringSaved: b
       requireOpen();
       return plain;
     }
-    if (name === 'deckFiles' || name === 'materialFiles') {
-      // A PDF (or a material's file): encrypted as raw bytes, so the ciphertext is the file's size plus a 16-byte tag
+    if (name === 'fileData') {
+      // A PDF: encrypted as raw bytes, so the ciphertext is the file's size plus a 16-byte tag
       const aad = recordAad(name, String(plain.id));
       return { id: plain.id, enc: await encryptBytes(key, aad, plain.data as Uint8Array) };
     }
@@ -257,9 +239,6 @@ function makeStore(db: HonedDb, device: string, deps: StoreDeps, keyringSaved: b
       else secret[field] = value;
     }
     if (readable.seq === undefined) delete readable.seq; // a new change row: IndexedDB numbers it
-    if (name === 'sections') {
-      readable.nextDue = (plain.schedule as Section['schedule']).nextDue;
-    }
     return { ...readable, enc: await encryptRecord(key, recordAad(name, String(plain.id)), secret) };
   };
 
@@ -267,7 +246,7 @@ function makeStore(db: HonedDb, device: string, deps: StoreDeps, keyringSaved: b
   const open = async <T>(name: RecordStore, stored: unknown): Promise<T> => {
     if (!isSealed(stored)) return stored as T; // plain: before setup, or not yet migrated
     if (!key) throw new StoreError('locked', 'Unlock first.');
-    if (name === 'deckFiles' || name === 'materialFiles') {
+    if (name === 'fileData') {
       return { id: stored.id, data: await decryptBytes(key, recordAad(name, String(stored.id)), stored.enc) } as T;
     }
     const secret = await decryptRecord<Row>(key, recordAad(name, String(stored.id)), stored.enc);
@@ -337,8 +316,9 @@ function makeStore(db: HonedDb, device: string, deps: StoreDeps, keyringSaved: b
     },
   });
 
-  return {    // Classes, exams, slide decks, lectures and sections (#24): src/db/lectures.ts
-    ...lectureMethods({
+  return {
+    // Classes, files, readings, topic maps, questions, attempts and usage (#202): src/db/box.ts
+    ...boxMethods({
       db,
       clock: deps.clock,
       newId: deps.newId,
@@ -349,29 +329,7 @@ function makeStore(db: HonedDb, device: string, deps: StoreDeps, keyringSaved: b
       exclusive,
       requireOpen,
       fileSource: () => fileSource,
-      filesHere: (deckId) => syncPart.markFilesUp(deckId),
-    }),
-    // Question banks and quiz attempts (#40): src/db/quiz.ts
-    ...quizMethods({ db, clock: deps.clock, newId: deps.newId, seal, open, openAll, change, exclusive, requireOpen }),
-    // Study sessions and settings (#47): src/db/plan.ts
-    ...planMethods({ db, clock: deps.clock, newId: deps.newId, seal, open, openAll, change, exclusive, requireOpen }),
-    // Notes and highlights on slides (#56): src/db/annotations.ts
-    ...annotationMethods({ db, clock: deps.clock, newId: deps.newId, seal, open, openAll, change, exclusive, requireOpen }),
-    // What the AI read on a deck's pictures (#168): src/db/readings.ts
-    ...readingMethods({ db, clock: deps.clock, newId: deps.newId, seal, open, openAll, change, exclusive, requireOpen }),
-    // Class materials and exam styles (#120): src/db/style.ts
-    ...styleMethods({
-      db,
-      clock: deps.clock,
-      newId: deps.newId,
-      seal,
-      open,
-      openAll,
-      change,
-      exclusive,
-      requireOpen,
-      fileSource: () => fileSource,
-      filesHere: (id) => syncPart.markFilesUp(id),
+      filesHere: (fileId) => syncPart.markFilesUp(fileId),
     }),
 
     deviceId: () => device,

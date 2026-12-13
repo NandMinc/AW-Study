@@ -866,16 +866,16 @@ button.link {
   transform: translateX(-50%);
   z-index: 10;
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
+  grid-template-columns: repeat(2, 1fr);
   gap: 0.5rem;
-  width: min(24rem, calc(100% - 2rem));
+  width: min(16rem, calc(100% - 2rem));
   padding: 0.3rem;
   border: 2px solid var(--accent);
   border-radius: var(--pill);
   background: var(--bg);
   /* Which button the pill is under (#143): the current page */
   --at: 0;
-  --col: calc((100% - 0.6rem - 1rem) / 3); /* a column's width, inside the padding and gaps */
+  --col: calc((100% - 0.6rem - 0.5rem) / 2); /* a column's width, inside the padding and gap (two pages since #202) */
 }
 
 .nav-bar a {
@@ -910,9 +910,6 @@ button.link {
   --at: 1;
 }
 
-.nav-bar[data-at='2'] {
-  --at: 2;
-}
 
 /* Hover rings an icon in green (#147); the pill stays on the page you're on and slides only when the page
    changes. Only where there's a mouse: on a phone a tap would leave the ring stuck. */

@@ -169,6 +169,12 @@ from each student's own history instead of a hand-made score table.
 - **Level beside FSRS:** the level the topic has reached, which a run of right answers raises and a wrong one lowers.
   Together with recall it gives the topic's stage (new, learning, known), which sets the levels its questions are asked at.
 - Also kept: when the topic was introduced, when it was last seen, how many attempts it has had.
+- **As built (#205):** "mostly right" is at least 60% by weight. The level rises after 3 right answers in a row at or
+  above it and falls one for a wrong answer at or below it (one level a quiz at most). A probe all right at first contact
+  is graded Easy and starts at level 2 (the fast-track). Stages: new until the second quiz unless fast-tracked; known at
+  level 3 with recall of at least 0.85; learning otherwise. In a merge, "weaker" means lower recall at that moment, then
+  lower level; a topic merged into one that already has a state counts that state too; a dropped topic's answers
+  count for nothing. Recall is FSRS-6's curve in fractional days. Every number is in `src/box/rules.ts`.
 - **Only quiz and exam answers change it.** Chat, uploads and time spent elsewhere never do.
 - **Quiz attempts are append-only: they are the history.** Replaying them through FSRS (with its random fuzz off),
   resolved through the topic lineage, rebuilds every topic's state exactly. The state is never stored as the truth.
@@ -186,6 +192,9 @@ newly introduced to the student, not newly uploaded** (proposal; open question: 
   fast-tracked, so a student who has already had the lecture moves through quickly. Wrong: it's new learning, and Ask
   Claude does the teaching.
 - Lecture-by-lecture uploads are the same case; the frontier just reaches the end of the material sooner.
+- **As built (#205):** "coping" is the active topics' average recall at or above 0.8; at most 2 new topics a quiz and
+  4 a study day (days start at 4 a.m. in the student's time zone); a probe is 2 level-1 questions; the lookahead is the
+  next 3 not-started topics, those coming in now included.
 - **Risk:** a student can be quizzed on material their class hasn't covered yet. Fast-tracking limits the damage when
   they're ahead (open question: a hint for where the class is).
 
@@ -222,6 +231,16 @@ Runs on the device, instantly, from the practice set and the learner model.
 - **Deterministic:** the same inputs and seed give the same quiz, so it can be tested; it records why each question was
   picked, and why the quiz ended or grew, for the debug view.
 - **Scores are weighted by level** (#117): a question counts its level, 1, 2 or 3; a short answer counts mark ÷ points.
+- **As built (#206):** topics are served in this order: due (FSRS's due date passed; lowest recall first), weak (their
+  last quiz under 60% by weight), the frontier's probes (asked whole), new topics on their second contact, then one known
+  topic not due (seen longest ago) as a check; one question per topic a round, at most 4 each. When that's still short,
+  the other active topics fill in as checks. A question's level is drawn one below, at or one above its topic's level,
+  in its stage's shares; the nearest level stands in when a topic has none at the one drawn (never for a probe). Unseen
+  questions come first, then those asked longest ago. Questions of a split topic wait for new ones. The length starts at
+  8, +1 per due topic, -2 after recent scores averaging 85% or more, +3 under 60%, -2 for hard material (difficulty 0.7
+  or more), -3 from 10 p.m. to 4 a.m., within 5-25. During the quiz, it ends once 60% of the plan is answered with 90% so
+  far, and at the last question under 60% it adds 3 more, on the topics missed a level lower; short answers count for
+  neither until they're marked. Every number is in `src/box/rules.ts`.
 
 ### 7. Give exam (device, AI only to mark)
 
@@ -236,6 +255,12 @@ Rebuilt from scratch on the learner model: one button, no dates or scheduling th
 - **Length:** longer than a quiz, chosen by the box within its own bounds (open question: exam length).
 - **Counts like a quiz:** each chosen topic gets one FSRS review from its exam answers; the attempt records that it was
   an exam. The same assembly code runs it with an exam profile, so it's deterministic and explains its picks too.
+- **As built (#210):** `src/box/exam.ts`. Every chosen topic gets one question; each further question goes to the topic
+  with the most weight per question it already has, weight 1 + 2 × (1 − recall) + (3 − level) ÷ 2 (a topic not started
+  counts as recall 0), while it has questions left. It aims for 3 a topic within 15-40, so at most 40 topics can be
+  chosen. Levels 1, 2, 3 in 10/20/70%, the nearest standing in; short answers come up as often as the topic's level-3
+  questions are short. A chosen topic with no questions yet is left out and named at the start; writing it first as a
+  priority job comes with practice sets (#204).
 
 ### 8. Ask Claude about this question (AI)
 

@@ -1,123 +1,137 @@
-// The Classes page (#/classes, one of the three main pages; docs/design "Classes"): a heading for each
-// class with its menu (ClassMenu), and under it a round button for each lecture that hasn't been
-// filled in yet, by date, which opens "What was covered?" for it. A round + adds a class. Everything
-// else about a class is on its own page (ClassScreen), which the heading opens.
-import { useState } from 'react';
-import { deviceTimeZone, studyDay } from '../lib/studyDay';
-import type { CourseSummary } from '../types/lecture';
-import { formatDate, shortDate, unfilledLectures } from './classes';
-import { ClassEditor } from './ClassEditor';
-import { ClassMenu } from './ClassMenu';
-import { ConfirmDialog } from './ConfirmDialog';
-import { go, href } from './route';
-import { DAY_START_HOUR } from './settings';
+// The class list (#/, the home page; #209, DESIGN "What the student sees"): each class one tap from its quiz. A class
+// with no files yet asks for one, and one whose files are still being prepared (no questions to ask yet) says so;
+// either tap opens the class, where its files are added. Adding a class takes a name only (DESIGN default). The
+// first run's Getting started checklist and tour (#136) sit on top.
+import { useState, type FormEvent } from 'react';
+import { COURSE_NAME_MAX } from '../db/box';
+import type { Course } from '../types/box';
+import { GettingStarted } from './GettingStarted';
+import type { StartProgress } from './getting-started';
+import { readiness, type ClassReadiness } from './quiz-run';
+import { href } from './route';
 import { useStore } from './store-context';
 import { messageOf, useLoad } from './useLoad';
 
-interface ClassData {
-  course: CourseSummary;
-  toFill: { date: string; minutes: number }[];
-}
+const STATUS: Record<ClassReadiness, string> = {
+  'no-files': 'Add a file to start',
+  preparing: 'Still being prepared: your quiz is on its way',
+  ready: 'Tap for a quiz',
+};
 
-/** `adding`: opened at adding a class (#/classes/new, from Getting started, #136). */
-export function ClassesScreen({ adding: startAdding = false }: { adding?: boolean }) {
+export function ClassesScreen({ tour = false }: { tour?: boolean }) {
   const store = useStore();
-  const now = new Date();
-  const zone = deviceTimeZone();
-  const today = studyDay(now, zone, DAY_START_HOUR);
-  const { data, error, reload } = useLoad(async (): Promise<ClassData[]> => {
-    const courses = await store.listCourses(today);
-    return Promise.all(
+  const { data, error, reload } = useLoad(async () => {
+    const courses = await store.listCourses();
+    const rows = await Promise.all(
       courses.map(async (course) => {
-        const lectures = await store.listLectures(course.id);
-        const filled = new Set(lectures.map((l) => l.lecture.date));
-        return { course, toFill: unfilledLectures(course, filled, now, zone) };
+        const [ready, files, attempts] = await Promise.all([readiness(store, course.id), store.listFiles(course.id), store.listAttempts(course.id)]);
+        return { course, ready, files: files.length, quizzed: attempts.length > 0 };
       }),
     );
-  }, [store, today]);
-  const [adding, setAdding] = useState(startAdding);
-  const [deleting, setDeleting] = useState<CourseSummary | null>(null);
-  const [problem, setProblem] = useState<string | null>(null);
+    const start: StartProgress = {
+      classes: rows.length,
+      withFiles: rows.filter((r) => r.files > 0).length,
+      quizzed: rows.some((r) => r.quizzed),
+      courseId: (rows.find((r) => r.files === 0) ?? rows[0])?.course.id ?? null,
+    };
+    return { rows, start };
+  }, [store]);
+  const [adding, setAdding] = useState(false);
 
   if (error) return <p className="error">{error}</p>;
   if (!data) return <p className="muted">Loading…</p>;
-  const thisYear = today.slice(0, 4);
-
-  const confirmDelete = async () => {
-    const course = deleting!;
-    setDeleting(null);
-    setProblem(null);
-    try {
-      await store.deleteCourse(course.id);
-    } catch (err) {
-      setProblem(messageOf(err));
-    }
-    await reload();
-  };
 
   return (
     <section aria-labelledby="classes-title">
       <h2 id="classes-title" className="page-title">
         Classes
       </h2>
+      <GettingStarted start={data.start} tour={tour} onAddClass={() => setAdding(true)} />
+      {data.rows.length === 0 && !adding && <p className="muted" data-testid="classes-empty">No classes yet. Add one to get started.</p>}
+      <ul className="list" aria-label="Your classes">
+        {data.rows.map(({ course, ready }) => (
+          <ClassRow key={course.id} course={course} ready={ready} />
+        ))}
+      </ul>
+      {adding ? (
+        <AddClass
+          onCancel={() => setAdding(false)}
+          onAdded={async () => {
+            setAdding(false);
+            await reload();
+          }}
+        />
+      ) : (
+        <button type="button" className={data.rows.length === 0 ? 'round primary' : 'round'} aria-label="Add a class" onClick={() => setAdding(true)}>
+          +
+        </button>
+      )}
+    </section>
+  );
+}
+
+function ClassRow({ course, ready }: { course: Course; ready: ClassReadiness }) {
+  const target = ready === 'ready' ? href({ name: 'quiz', courseId: course.id }) : href({ name: 'class', courseId: course.id });
+  return (
+    <li className="item" data-testid="class-row" data-ready={ready}>
+      <a className="item-main item-link" href={target} aria-label={ready === 'ready' ? `Quiz on ${course.name}` : course.name}>
+        <h3 className="class-name">{course.name}</h3>
+        <span className="muted small" data-testid="class-status">
+          {STATUS[ready]}
+        </span>
+      </a>
+      <div className="row">
+        {ready === 'ready' && (
+          <a className="button" href={href({ name: 'exam', courseId: course.id })} aria-label={`${course.name}: give exam`}>
+            Exam
+          </a>
+        )}
+        <a className="button" href={href({ name: 'class', courseId: course.id })} aria-label={`${course.name}: files`}>
+          Files
+        </a>
+      </div>
+    </li>
+  );
+}
+
+function AddClass({ onCancel, onAdded }: { onCancel: () => void; onAdded: () => Promise<void> }) {
+  const store = useStore();
+  const [name, setName] = useState('');
+  const [problem, setProblem] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
+
+  const save = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!name.trim()) return setProblem('Give the class a name.');
+    setSaving(true);
+    try {
+      await store.createCourse({ name });
+      await onAdded();
+    } catch (err) {
+      setProblem(messageOf(err));
+      setSaving(false);
+    }
+  };
+
+  return (
+    <form className="editor stack" noValidate onSubmit={(e) => void save(e)} aria-label="New class">
+      <label>
+        Class name
+        <input value={name} maxLength={COURSE_NAME_MAX} onChange={(e) => setName(e.target.value)} autoFocus />
+      </label>
       {problem && (
         <p className="error" role="alert">
           {problem}
         </p>
       )}
-
-      {data.length === 0 && !adding && (
-        <p className="muted">No classes yet. Add each class you’re taking, with its lecture times, so Honed can plan your study around them.</p>
-      )}
-      <ul className="class-list" aria-label="Your classes">
-        {data.map(({ course, toFill }) => (
-          <li key={course.id} className="class-block" data-testid="class-row">
-            <div className="class-head">
-              <h3 className="class-name">
-                <a href={href({ name: 'class', courseId: course.id })}>{course.name}</a>
-              </h3>
-              <ClassMenu courseId={course.id} name={course.name} onDelete={() => setDeleting(course)} />
-            </div>
-            {toFill.length > 0 && (
-              <ul className="date-buttons" aria-label={`Lectures to fill in for ${course.name}`}>
-                {toFill.map(({ date }) => (
-                  <li key={date}>
-                    <a
-                      className="date-button"
-                      href={href({ name: 'class', courseId: course.id, cover: date })}
-                      aria-label={`${course.name}, ${formatDate(date, thisYear)}: what was covered?`}
-                    >
-                      {shortDate(date)}
-                    </a>
-                  </li>
-                ))}
-              </ul>
-            )}
-          </li>
-        ))}
-      </ul>
-
-      {adding ? (
-        <ClassEditor onCancel={() => (setAdding(false), startAdding && go({ name: 'classes' }))} onSaved={(course) => go({ name: 'class', courseId: course.id })} />
-      ) : (
-        <div className="add-class">
-          <button type="button" className={data.length === 0 ? 'round primary' : 'round'} aria-label="Add a class" onClick={() => setAdding(true)}>
-            <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
-              <path fill="currentColor" d="M10.5 4h3v6.5H20v3h-6.5V20h-3v-6.5H4v-3h6.5Z" />
-            </svg>
-          </button>
-        </div>
-      )}
-
-      {deleting && (
-        <ConfirmDialog
-          title={`Delete “${deleting.name}”?`}
-          message="Its lectures, exams and slides will be deleted from this device. This can’t be undone."
-          confirmLabel="Delete"
-          onCancel={() => setDeleting(null)}
-          onConfirm={() => void confirmDelete()}
-        />
-      )}
-    </section>
+      <div className="row">
+        <button type="submit" className="primary" disabled={saving}>
+          Add class
+        </button>
+        <button type="button" onClick={onCancel}>
+          Cancel
+        </button>
+      </div>
+    </form>
   );
 }

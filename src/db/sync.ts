@@ -22,18 +22,12 @@ type Row = Record<string, unknown>;
 /** Where each change-log entity lives. */
 export const ENTITY_STORE: Record<ChangeRecord['entity'], RecordStore> = {
   course: 'courses',
-  exam: 'exams',
-  slideDeck: 'slideDecks',
-  lecture: 'lectures',
-  section: 'sections',
-  question: 'questions',
-  quizAttempt: 'quizAttempts',
-  studySession: 'studySessions',
-  settings: 'settings',
-  annotation: 'annotations',
-  material: 'materials',
-  examStyle: 'examStyles',
+  file: 'files',
   pageReading: 'pageReadings',
+  topicMap: 'topicMaps',
+  question: 'questions',
+  attempt: 'attempts',
+  usage: 'usage',
 };
 const ENTITIES = new Set(Object.keys(ENTITY_STORE));
 
@@ -89,34 +83,30 @@ export function syncMethods({ db, key, device, seal, openAll, exclusive, newId, 
     async setSyncState(state: SyncState | null): Promise<void> {
       if (state === null) {
         await db.delete('meta', 'sync');
-        await db.delete('meta', 'syncFiles'); // sync off: on again, every deck's files are checked again
+        await db.delete('meta', 'syncFiles'); // sync off: on again, every file is checked again
       } else await db.put('meta', { key: 'sync', value: state });
     },
 
-    /** Decks whose files are here but not yet on the server (#108). */
+    /** Files whose bytes are here but not yet on the server (#108). */
     async filesToUpload(): Promise<string[]> {
       const up = new Set(((await db.get('meta', 'syncFiles'))?.value as string[] | undefined) ?? []);
-      // Decks' files and class materials' files (#120) travel the same way, by their (unique) ids
-      const ids = [...((await db.getAllKeys('deckFiles')) as string[]), ...((await db.getAllKeys('materialFiles')) as string[])];
-      return ids.filter((id) => !up.has(id));
+      return ((await db.getAllKeys('fileData')) as string[]).filter((id) => !up.has(id));
     },
 
-    /** A deck's files as stored here, sealed (nothing is decrypted), to send as they are (#108). */
-    async sealedDeckFiles(deckId: string): Promise<{ pdf: EncryptedRecord; pages: EncryptedRecord | null } | null> {
+    /** A file's bytes and pages as stored here, sealed (nothing is decrypted), to send as they are (#108). */
+    async sealedFiles(fileId: string): Promise<{ pdf: EncryptedRecord; pages: EncryptedRecord | null } | null> {
       requireKey();
-      // A deck's, or else a class material's (#120): `pdf` is the file either way, `pages` its text
-      const isDeck = (await db.get('deckFiles', deckId)) !== undefined;
-      const pdf = (await db.get(isDeck ? 'deckFiles' : 'materialFiles', deckId)) as { enc?: EncryptedRecord } | undefined;
+      const pdf = (await db.get('fileData', fileId)) as { enc?: EncryptedRecord } | undefined;
       if (!pdf?.enc) return null;
-      const pages = (await db.get(isDeck ? 'deckPages' : 'materialPages', deckId)) as { enc?: EncryptedRecord } | undefined;
+      const pages = (await db.get('filePages', fileId)) as { enc?: EncryptedRecord } | undefined;
       return { pdf: pdf.enc, pages: pages?.enc ?? null };
     },
 
-    /** Notes that a deck's files are on the server (sent from here, or fetched from there) (#108). */
-    markFilesUp: (deckId: string) =>
+    /** Notes that a file's bytes are on the server (sent from here, or fetched from there) (#108). */
+    markFilesUp: (fileId: string) =>
       exclusive(async () => {
         const up = new Set(((await db.get('meta', 'syncFiles'))?.value as string[] | undefined) ?? []);
-        up.add(deckId);
+        up.add(fileId);
         await db.put('meta', { key: 'syncFiles', value: [...up] });
       }),
 
@@ -205,11 +195,8 @@ export function syncMethods({ db, key, device, seal, openAll, exclusive, newId, 
             if (c.op === 'put') ops.push({ kind: 'put', store, row: await seal(store, { ...(c.data as unknown as Row) }) });
             else {
               ops.push({ kind: 'delete', store, id: c.entityId });
-              if (c.entity === 'slideDeck') {
-                ops.push({ kind: 'delete', store: 'deckFiles', id: c.entityId }, { kind: 'delete', store: 'deckPages', id: c.entityId });
-              }
-              if (c.entity === 'material') {
-                ops.push({ kind: 'delete', store: 'materialFiles', id: c.entityId }, { kind: 'delete', store: 'materialPages', id: c.entityId });
+              if (c.entity === 'file') {
+                ops.push({ kind: 'delete', store: 'fileData', id: c.entityId }, { kind: 'delete', store: 'filePages', id: c.entityId });
               }
             }
             changed++;

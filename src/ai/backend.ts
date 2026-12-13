@@ -1,4 +1,3 @@
-import type { ReadingKind } from '../types/reading';
 // AI in the app: every AI job goes through `AiBackend` (CLAUDE.md, "AI"). The real one,
 // HttpAiBackend, calls our AI helper at /ai/ on this same site (helper/, #27), behind Cloudflare
 // Access. Tests and development use FakeAiBackend (./fake.ts), so nothing is spent or sent.
@@ -6,8 +5,7 @@ import type { ReadingKind } from '../types/reading';
 // What leaves the device: only each job's inputs below (slide text, a selection, a question, an
 // answer; for the exam style guide, #121, the class's name, the student's notes about the exam and its
 // materials' text), and only to /ai/ on our own site (CLAUDE.md, "Privacy and security").
-import type { Level } from '../types/quiz';
-import type { MaterialKind, StyleGuideContent } from '../types/style';
+import type { Level, ReadingKind } from '../types/box';
 
 /** One slide's text, with its number in the deck (from 1). */
 export interface SlideText {
@@ -60,8 +58,6 @@ export interface MakeQuestionsRequest {
   avoid?: string[];
   /** A model to use instead of the helper's own (comparing models). */
   model?: AiModel;
-  /** The class's exam style guide (#121): the questions follow it. */
-  guide?: StyleGuideContent;
   /** How many of each level and form (#121). Without it: `count` multiple-choice questions, each given a level. */
   mix?: QuestionMix;
 }
@@ -70,16 +66,6 @@ export interface MakeQuestionsRequest {
 export interface GradeManyRequest {
   slides: SlideText[];
   items: { question: string; points: string[]; answer: string; page: number }[]; // 1-20
-}
-
-/** What the style job writes a class's guide from (#121; built by styleRequest in ./style.ts). */
-export interface StyleRequest {
-  className: string;
-  notes: string;
-  materials: { kind: MaterialKind; title: string; text: string }[];
-  lectures: { date: string; text: string }[];
-  /** The guide as it stands, and whether the student edited it (a remake keeps their changes). */
-  previous: (StyleGuideContent & { edited: boolean }) | null;
 }
 
 /** Short-answer questions for exam practice (#87): the slides to ask about and how many. */
@@ -150,8 +136,6 @@ export interface AiBackend {
   gradeAnswer(request: GradeRequest, signal?: AbortSignal): Promise<Grade>;
   /** A quiz's short answers in one request (#121): one Grade per item, in order, or an error (never a guess). */
   gradeMany(request: GradeManyRequest, signal?: AbortSignal): Promise<Grade[]>;
-  /** A class's exam style guide (#121). */
-  makeStyleGuide(request: StyleRequest, signal?: AbortSignal): Promise<StyleGuideContent>;
   explain(request: ExplainRequest, signal?: AbortSignal): Promise<string>;
   ask(request: AskRequest, signal?: AbortSignal): Promise<string>;
   /** Reads one page now (#175): Explain or Ask on a page the batch hasn't read yet. */

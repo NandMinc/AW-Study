@@ -402,9 +402,10 @@ export interface BoxStore {
   /**
    * Saves a new version of the class's map. 'invalid' unless: ids are unique; every topic that was current is still
    * current or retired by this input; a retired id is never current again; `replacedBy` names current or retired
-   * topics; `mergedFrom` and `splitFrom` name topics this input retires; positions are unique; every source is a page
-   * of one of the class's files. A topic retired with an empty `replacedBy` (dropped, #218) is accepted only when none
-   * of its pages are in the class's files any more, or the input's mode is 'full'.
+   * topics; `mergedFrom` and `splitFrom` name retired topics (retired by this input or an earlier one: a topic keeps its
+   * lineage); positions are unique; every source is a page of one of the class's files. A topic retired with an empty
+   * `replacedBy` (dropped, #218) is accepted only when none of its pages are in the class's files any more, or the
+   * input's mode is 'full'.
    */
   saveTopicMap(courseId: string, input: TopicMapInput): Promise<TopicMap>;
 
