@@ -112,7 +112,8 @@ TypeScript, React 19, Vite 8 (with vite-plugin-pwa), Vitest, Playwright. Node 24
   (#208): the helper's `usage` list checked, turned into `UsageInput` records, and totalled for the developer panel; every job's reply
   carries its `usage` and leaves a record (a refill's writing is labelled `refill`).
   `map-class.ts` (#203): `mapClass` maps a class now (`AiBackend.mapTopics`, the request built from the store with
-  pictures' readings added), saves its next map and keeps the usage; `getMapMode`/`setMapMode` (the developer setting).
+  pictures' readings added), saves its next map and keeps the usage; `dropDeleted` (after a file is deleted, its
+  topics' pages go on the device, no AI; every mapping calls it first); `getMapMode`/`setMapMode` (the developer setting).
   `work.ts` (#203): background work for an account, rebuilt for the box: `queueMapping` (map work, a sealed note),
   `workOnce` (results key, file results: a map made from an older one than the class has now is mapped again, never
   saved), run by `WorkRunner` while unlocked; the work state's types are in `src/db/work.ts`. `practice.ts` (#204):

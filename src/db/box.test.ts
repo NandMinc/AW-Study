@@ -198,6 +198,29 @@ describe.each(['before setup (plain)', 'encrypted'] as const)('the black box sto
       expect(again.retired.map((r) => r.id)).toEqual(['t1', 't2']);
     });
 
+    it('drops a topic (nothing in its place, #218) once its pages are gone, or in a full re-map', async () => {
+      const { course, file } = await setUpClass(); // t1 and t2, from page 1 of Week 1
+      const other = await store.addFile({ courseId: course.id, title: '', fileName: 'Week 2.pdf', data: fakePdf(), pages: testPages(2) });
+      await store.saveTopicMap(course.id, {
+        mode: 'incremental',
+        topics: [topic('t1', 0, file.id), topic('t2', 1, file.id), topic('t3', 2, other.id, { sources: [{ fileId: other.id, page: 2 }] })],
+        retired: [],
+        fileIds: [file.id, other.id],
+      });
+      const drop = (mode: 'full' | 'incremental', id: string, keep: Topic[]) => store.saveTopicMap(course.id, { mode, topics: keep, retired: [{ id, name: `Topic ${id}`, replacedBy: [] }], fileIds: [file.id] });
+      // While its file is there, an incremental mapping can't just drop it
+      await expect(drop('incremental', 't3', [topic('t1', 0, file.id), topic('t2', 1, file.id)])).rejects.toMatchObject({ code: 'invalid' });
+      // Its file deleted: dropped
+      await store.deleteFile(other.id);
+      const map = await drop('incremental', 't3', [topic('t1', 0, file.id), topic('t2', 1, file.id)]);
+      expect(map.retired).toEqual([{ id: 't3', name: 'Topic t3', replacedBy: [], retiredAt: T0.toISOString() }]);
+      // A full re-map may drop one whose pages are still there (it matched nothing)
+      const full = await drop('full', 't2', [topic('t1', 0, file.id)]);
+      expect(full.retired.map((r) => [r.id, r.replacedBy])).toEqual([['t3', []], ['t2', []]]);
+      // A dropped id is never used again
+      await expect(store.saveTopicMap(course.id, { mode: 'full', topics: [topic('t1', 0, file.id), topic('t2', 1, file.id)], retired: [], fileIds: [file.id] })).rejects.toMatchObject({ code: 'invalid' });
+    });
+
     it('refuses a map that would lose or reuse a topic, or whose lineage doesn’t add up', async () => {
       const { course, file } = await setUpClass();
       const save = (input: Partial<TopicMapInput>) => store.saveTopicMap(course.id, { mode: 'full', topics: [topic('t1', 0, file.id), topic('t2', 1, file.id)], retired: [], fileIds: [file.id], ...input });
@@ -206,7 +229,7 @@ describe.each(['before setup (plain)', 'encrypted'] as const)('the black box sto
       await refused({ topics: [topic('t1', 0, file.id), topic('t1', 1, file.id)] }, /Two topics have the id t1/);
       await refused({ topics: [topic('t1', 0, file.id), topic('t2', 0, file.id)] }, /same place/);
       await refused({ topics: [topic('t1', 0, file.id)] }, /t2 disappeared without being retired/);
-      await refused({ topics: [topic('t1', 0, file.id)], retired: [{ id: 't2', name: 'T2', replacedBy: [] }] }, /must say what replaced it/);
+      await refused({ mode: 'incremental', topics: [topic('t1', 0, file.id)], retired: [{ id: 't2', name: 'T2', replacedBy: [] }] }, /still has pages in this class’s files/);
       await refused({ topics: [topic('t1', 0, file.id)], retired: [{ id: 't2', name: 'T2', replacedBy: ['t9'] }] }, /doesn’t exist/);
       await refused({ retired: [{ id: 't2', name: 'T2', replacedBy: ['t1'] }] }, /still a current topic/);
       await refused({ topics: [topic('t1', 0, file.id), topic('t2', 1, file.id), topic('t5', 2, file.id)], retired: [{ id: 't9', name: 'T9', replacedBy: ['t1'] }] }, /wasn’t a topic/);

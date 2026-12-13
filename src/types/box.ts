@@ -119,7 +119,11 @@ export interface Topic {
 export interface RetiredTopic {
   id: string;
   name: string; // its name when it was retired, for the debug view
-  /** The current (or later retired) topics it went into: one for a merge, several for a split. Never empty. */
+  /**
+   * The current (or later retired) topics it went into: one for a merge, several for a split. Empty when it was
+   * dropped (#218): its pages all left the class's files, or a full re-map found it matched nothing. A dropped topic's
+   * old answers resolve to no current topic and stop counting.
+   */
   replacedBy: string[];
   retiredAt: string;
 }
@@ -379,7 +383,10 @@ export interface BoxStore {
   /** 'invalid' for a file that isn't a PDF, an empty one, over 100 MB or 2,000 pages, or pages out of order. */
   addFile(input: ClassFileInput): Promise<ClassFile>;
   renameFile(id: string, title: string): Promise<ClassFile>;
-  /** Deletes the file, its pages and readings. Questions and topics that came from it stay until the next mapping. */
+  /**
+   * Deletes the file, its pages and readings. Questions and topics that came from it stay until the next mapping, which
+   * the device starts afterwards (incremental is enough): it drops the topics left with no pages (#218).
+   */
   deleteFile(id: string): Promise<void>;
   getFileData(id: string): Promise<Uint8Array>;
   getFilePages(id: string): Promise<FilePage[]>;
@@ -395,8 +402,10 @@ export interface BoxStore {
   /**
    * Saves a new version of the class's map. 'invalid' unless: ids are unique; every topic that was current is still
    * current or retired by this input; a retired id is never current again; `replacedBy` names current or retired
-   * topics; `mergedFrom` and `splitFrom` name retired topics (retired by this input or an earlier one: a topic keeps its lineage); positions are unique; every source is a page
-   * of one of the class's files.
+   * topics; `mergedFrom` and `splitFrom` name retired topics (retired by this input or an earlier one: a topic keeps its
+   * lineage); positions are unique; every source is a page of one of the class's files. A topic retired with an empty
+   * `replacedBy` (dropped, #218) is accepted only when none of its pages are in the class's files any more, or the
+   * input's mode is 'full'.
    */
   saveTopicMap(courseId: string, input: TopicMapInput): Promise<TopicMap>;
 

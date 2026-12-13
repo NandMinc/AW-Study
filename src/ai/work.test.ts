@@ -208,6 +208,25 @@ describe('mapping in the background, end to end', () => {
     expect(Object.values((await store.getWorkState()).sent)).toEqual([expect.objectContaining({ kind: 'practice', courseId: course.id, topicId: map.topics[0]!.id })]);
   });
 
+  it('after a file is deleted: its topic is dropped on the device, and nothing is sent when nothing is new (#218)', async () => {
+    await setUp();
+    const week1 = await upload('Week 1.pdf');
+    const week2 = await upload('Week 2.pdf');
+    const s = servers();
+    await queueMapping(store, course.id, { ...options(s), mode: 'incremental' });
+    await batch(s);
+    await workOnce(store, options(s));
+    expect((await store.getTopicMap(course.id))!.topics).toHaveLength(2);
+    await store.deleteFile(week1.id);
+    const sent = s.calls.filter((c) => c.url === '/ai/work').length;
+    expect(await queueMapping(store, course.id, { ...options(s), mode: 'incremental' })).toBeNull();
+    expect(s.calls.filter((c) => c.url === '/ai/work').length).toBe(sent);
+    const map = (await store.getTopicMap(course.id))!;
+    expect(map.fileIds).toEqual([week2.id]);
+    expect(map.topics.map((t) => t.name)).toEqual(['Topic of Week 2']);
+    expect(map.retired.map((r) => r.replacedBy)).toEqual([[]]);
+  });
+
   it('keeps ids across uploads: the second mapping sends only the new file, with the existing topics', async () => {
     await setUp();
     await upload('Week 1.pdf');
