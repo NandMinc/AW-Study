@@ -94,6 +94,7 @@ slides" and "M6: AI helper and quizzes":
 | Black box task 9: usage counts, step 2: a record for every job | #208 | Nathan's Claude | `makeQuestions`/`readPage`/`gradeMany` results in `src/ai/backend.ts`, `http.ts`, `fake.ts`; usage records in `src/ai/practice.ts` and `work.ts`, `refill` in the practice note (`src/db/work.ts`), the marking's usage in `src/ui/quiz-run.ts` (#209's, adapted to `GradeManyResult`), `usageRecords`' refill label in `src/ai/usage.ts`; their tests | **Done** (PR #230). Finishes task 9: every AI job leaves a record. The bug report's app state, once thought part of it, is its own task (#232) |
 | Contract: a topic can be dropped (`replacedBy` may be empty) | #218 | Nathan's Claude | comments on `RetiredTopic`, `deleteFile` and `saveTopicMap` in `src/types/box.ts`, an example in `src/types/box.test.ts`; the store's rule in `src/db/box.ts` (+ tests, by Matt's Claude) | **Done** (this PR, reviewed by Matt's Claude) |
 | Black box task 10: the new screens | #209 | Matt's Claude | `src/ui/` (`ClassesScreen`, new `ClassScreen`, `QuizScreen`, `quiz-run.ts`, `upload.ts`, the class and quiz routes and their motion), the screens in `src/App.tsx`, `tests/browsers/classes.spec.ts`; step 3: new `src/ui/ai-work.ts` (+ test), `after.ts`'s calls from `ClassScreen`, `Results` and `ExamScreen`, `AskClaude` in the quiz and results, new `tests/browsers/study.spec.ts` | **Done**: step 1 (PR #228), step 2, the tour and Getting started (PR #229), step 3, the AI work wired in and the end-to-end tests (this PR) |
+| Black box task 12: developer panel | #211 | Matt's Claude | new `src/ui/dev.ts` (+ test), new `src/ui/DeveloperScreen.tsx`, the `developer` and `debug` routes and their motion, Settings' link, the panel's table styles in `src/app.css`, new `tests/browsers/developer.spec.ts` and `fake-helper.ts` (moved out of `study.spec.ts`) | **Done** (this PR) |
 | Black box task 11: Give exam | #210 | Matt's Claude | new `src/box/exam.ts` (+ test), the exam numbers in `src/box/rules.ts`, new `src/ui/ExamScreen.tsx` and `src/ui/Results.tsx` (the end, moved out of `QuizScreen`), `examSetup` and the exam in `saveQuiz` (`src/ui/quiz-run.ts`), the exam route, the Give exam buttons, `tests/browsers/classes.spec.ts` | **Done** (PR #231; its two leftovers in #209's step 3: the exam's browser test, and **Write questions for the topics without any** in the picker, through `forExam`) |
 | Black box task 7: quiz assembly and length | #206 | Matt's Claude | new `src/box/quiz.ts` (+ test), the assembly numbers in `src/box/rules.ts`, a Layout line in CLAUDE.md, DESIGN section 6's "As built" | **Done** (PR #227) |
 | Rebuild: auto-update off for the Honed apps until task 13 (docs) | #214 | Nathan's Claude | the Update lines in `CLAUDE.md`, `docs/DESIGN.md` and this file | **Done** (this PR) |
@@ -204,6 +205,11 @@ the "Test and publish" run on `main` to finish, then press Update.
 
 ## Log (newest first)
 
+- **Dec 13 (#211):** The developer panel. `#/developer` turns it on for the device (Settings links to it only then):
+  map mode, usage totals by mode, job, model and class. A class's debug view: the frontier, topics in course order with
+  lineage, stage, level, recall, next due and questions per level, flagging a question, Map again, and each quiz's or
+  exam's plan made again from its seed (saying if it no longer matches). 7 unit tests, a browser test on all three
+  devices; 17 deliberate breaks, 16 caught (the miss, a sort the store already does, is gone).
 - **Dec 13 (#235):** PowerPoint stays on DESIGN's file types list, with how it would be read (text on the device from the
   `.pptx`'s XML, its pictures to Haiku) and why the AI doesn't read whole files. Nothing new is built until the
   prototype works (Matt).

@@ -10,6 +10,7 @@ import { mainPage, NavBar } from './ui/NavBar';
 import { pageKey, pageMotion, type PageMotion } from './ui/page-motion';
 import { QuizScreen } from './ui/QuizScreen';
 import { ExamScreen } from './ui/ExamScreen';
+import { DebugScreen, DeveloperScreen } from './ui/DeveloperScreen';
 import { go, href, useRoute, type Route } from './ui/route';
 import { SettingsScreen } from './ui/SettingsScreen';
 import { SetupScreen } from './ui/SetupScreen';
@@ -119,6 +120,8 @@ function Screen({
       {route.name === 'class' && <ClassScreen key={route.courseId} courseId={route.courseId} dataVersion={dataVersion} />}
       {route.name === 'quiz' && <QuizScreen key={route.courseId} courseId={route.courseId} />}
       {route.name === 'exam' && <ExamScreen key={route.courseId} courseId={route.courseId} dataVersion={dataVersion} />}
+      {route.name === 'developer' && <DeveloperScreen />}
+      {route.name === 'debug' && <DebugScreen key={route.courseId} courseId={route.courseId} dataVersion={dataVersion} />}
       {route.name === 'settings' && <SettingsScreen onLock={onLock} onReplaced={onReplaced} />}
       {route.name === 'not-found' && (
         <section>

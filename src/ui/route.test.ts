@@ -22,7 +22,7 @@ describe('parseRoute', () => {
 
 describe('href', () => {
   it('round-trips every route', () => {
-    const routes: Exclude<Route, { name: 'not-found' }>[] = [{ name: 'classes' }, { name: 'classes', tour: true }, { name: 'settings' }, { name: 'class', courseId: 'c1' }, { name: 'quiz', courseId: 'c1' }, { name: 'exam', courseId: 'c1' }];
+    const routes: Exclude<Route, { name: 'not-found' }>[] = [{ name: 'classes' }, { name: 'classes', tour: true }, { name: 'settings' }, { name: 'class', courseId: 'c1' }, { name: 'quiz', courseId: 'c1' }, { name: 'exam', courseId: 'c1' }, { name: 'developer' }, { name: 'debug', courseId: 'c1' }];
     for (const route of routes) expect(parseRoute(href(route))).toEqual(route);
   });
 });

@@ -12,6 +12,8 @@ export type Route =
   | { name: 'class'; courseId: string }
   | { name: 'quiz'; courseId: string }
   | { name: 'exam'; courseId: string }
+  | { name: 'developer' }
+  | { name: 'debug'; courseId: string }
   | { name: 'not-found' };
 
 const ID = '([A-Za-z0-9_-]+)';
@@ -24,6 +26,8 @@ const PATTERNS: [RegExp, (m: RegExpExecArray) => Route][] = [
   [new RegExp(`^#/class/${ID}$`), (m) => ({ name: 'class', courseId: m[1]! })],
   [new RegExp(`^#/class/${ID}/quiz$`), (m) => ({ name: 'quiz', courseId: m[1]! })],
   [new RegExp(`^#/class/${ID}/exam$`), (m) => ({ name: 'exam', courseId: m[1]! })],
+  [/^#\/developer$/, () => ({ name: 'developer' })],
+  [new RegExp(`^#/developer/${ID}$`), (m) => ({ name: 'debug', courseId: m[1]! })],
 ];
 
 export function parseRoute(hash: string): Route {
@@ -46,6 +50,10 @@ export function href(route: Exclude<Route, { name: 'not-found' }>): string {
       return `#/class/${route.courseId}/quiz`;
     case 'exam':
       return `#/class/${route.courseId}/exam`;
+    case 'developer':
+      return '#/developer';
+    case 'debug':
+      return `#/developer/${route.courseId}`;
   }
 }
 

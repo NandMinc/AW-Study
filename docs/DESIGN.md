@@ -399,6 +399,15 @@ Nothing in it loads from outside the app.
   recall, level and next due, and question counts per level; per quiz or exam, the plan, the reason for each pick, and
   why it ended or grew.
 - **Quality check:** flag a bad question (a wrong key, a duplicate, off-topic) from the debug view.
+- **As built (#211):** `#/developer` turns the panel on for the device (a local flag, `honed.dev.panel`); only then does
+  Settings link to it. It holds the map mode, the usage totals (everything, mapping by mode, by job, model and class)
+  and the classes. `#/developer/<id>` is a class's debug view: the map's version and mode, the frontier (why, average
+  recall, introducing, lookahead), each topic in course order with its lineage, stage, level, recall, next due and
+  askable questions per level, the retired topics, every question with Flag buttons (and Unflag), and each quiz or
+  exam. A plan isn't stored, so opening an attempt makes it again from its seed with the questions and attempts there
+  were when it started (and, for a quiz, each answer's adjustment) against the current map; if that differs from what
+  was asked (the map changed, a question was flagged), it says by how many questions. **Map again** maps every file in
+  the chosen mode, then writes the sets the class needs, now, even with an account.
 
 ## Architecture
 
