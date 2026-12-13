@@ -1,34 +1,30 @@
-// The class list (#/, the home page). A stand-in from the black box rebuild's task 3 (#202) until the new screens
-// (#209): the classes by name, adding one (a name is all it needs), deleting one after asking. Uploading and quizzes
-// come with #209.
+// The class list (#/, the home page; #209, DESIGN "What the student sees"): each class one tap from its quiz. A class
+// with no files yet asks for one, and one whose files are still being prepared (no questions to ask yet) says so;
+// either tap opens the class, where its files are added. Adding a class takes a name only (DESIGN default).
 import { useState, type FormEvent } from 'react';
 import { COURSE_NAME_MAX } from '../db/box';
 import type { Course } from '../types/box';
-import { ConfirmDialog } from './ConfirmDialog';
+import { readiness, type ClassReadiness } from './quiz-run';
+import { href } from './route';
 import { useStore } from './store-context';
 import { messageOf, useLoad } from './useLoad';
 
+const STATUS: Record<ClassReadiness, string> = {
+  'no-files': 'Add a file to start',
+  preparing: 'Still being prepared: your quiz is on its way',
+  ready: 'Tap for a quiz',
+};
+
 export function ClassesScreen() {
   const store = useStore();
-  const { data, error, reload } = useLoad(() => store.listCourses(), [store]);
+  const { data, error, reload } = useLoad(async () => {
+    const courses = await store.listCourses();
+    return Promise.all(courses.map(async (course) => ({ course, ready: await readiness(store, course.id) })));
+  }, [store]);
   const [adding, setAdding] = useState(false);
-  const [deleting, setDeleting] = useState<Course | null>(null);
-  const [problem, setProblem] = useState<string | null>(null);
 
   if (error) return <p className="error">{error}</p>;
   if (!data) return <p className="muted">Loading…</p>;
-
-  const confirmDelete = async () => {
-    const course = deleting!;
-    setDeleting(null);
-    setProblem(null);
-    try {
-      await store.deleteCourse(course.id);
-    } catch (err) {
-      setProblem(messageOf(err));
-    }
-    await reload();
-  };
 
   return (
     <section aria-labelledby="classes-title">
@@ -37,20 +33,10 @@ export function ClassesScreen() {
       </h2>
       {data.length === 0 && !adding && <p className="muted" data-testid="classes-empty">No classes yet. Add one to get started.</p>}
       <ul className="list" aria-label="Your classes">
-        {data.map((course) => (
-          <li key={course.id} className="item" data-testid="class-row">
-            <h3 className="class-name">{course.name}</h3>
-            <button type="button" onClick={() => setDeleting(course)} aria-label={`Delete ${course.name}`}>
-              Delete
-            </button>
-          </li>
+        {data.map(({ course, ready }) => (
+          <ClassRow key={course.id} course={course} ready={ready} />
         ))}
       </ul>
-      {problem && (
-        <p className="error" role="alert">
-          {problem}
-        </p>
-      )}
       {adding ? (
         <AddClass
           onCancel={() => setAdding(false)}
@@ -64,16 +50,24 @@ export function ClassesScreen() {
           +
         </button>
       )}
-      {deleting && (
-        <ConfirmDialog
-          title={`Delete “${deleting.name}”?`}
-          message="Its files, questions and quiz history are deleted too, on every device it syncs to."
-          confirmLabel="Delete"
-          onCancel={() => setDeleting(null)}
-          onConfirm={() => void confirmDelete()}
-        />
-      )}
     </section>
+  );
+}
+
+function ClassRow({ course, ready }: { course: Course; ready: ClassReadiness }) {
+  const target = ready === 'ready' ? href({ name: 'quiz', courseId: course.id }) : href({ name: 'class', courseId: course.id });
+  return (
+    <li className="item" data-testid="class-row" data-ready={ready}>
+      <a className="item-main item-link" href={target} aria-label={ready === 'ready' ? `Quiz on ${course.name}` : course.name}>
+        <h3 className="class-name">{course.name}</h3>
+        <span className="muted small" data-testid="class-status">
+          {STATUS[ready]}
+        </span>
+      </a>
+      <a className="button" href={href({ name: 'class', courseId: course.id })} aria-label={`${course.name}: files`}>
+        Files
+      </a>
+    </li>
   );
 }
 

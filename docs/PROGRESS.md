@@ -84,6 +84,7 @@ slides" and "M6: AI helper and quizzes":
 | App icon in the new colours: green on dark grey | #187 | Matt's Claude | `public/icons/` (the SVG and its PNGs), the background in `tools/make-icons.mjs`, the icon part of `docs/design/README.md` | **Done** (PR #188) |
 | Black box rebuild, task 1: the design PR (DESIGN.md rewritten, SECURITY.md's AI paths, CLAUDE.md) | #199 | Matt's Claude | `docs/DESIGN.md`, `docs/SECURITY.md` (the AI section, the background-work passages, backups), `CLAUDE.md` (the product paragraph, the schedule and AI rules), this file | **Done** (PR #200). Tasks 2-13: issues to make from DESIGN's Build order |
 | Black box task 2: the contracts | #201 | Matt's Claude | new `src/types/box.ts` (+ test), SECURITY.md's "After the black box rebuild" table and backup version 2, a Layout line in CLAUDE.md | **Done** (PR #213) |
+| Black box task 10: the new screens, step 1 (class list, a class's files and upload, the quiz) | #209 | Matt's Claude | `src/ui/` (`ClassesScreen`, new `ClassScreen`, `QuizScreen`, `quiz-run.ts`, `upload.ts`, the class and quiz routes and their motion), the screens in `src/App.tsx`, new `tests/browsers/classes.spec.ts` | **In review** (this PR). Step 2: the tour and Getting started; the quiz's browser test once #203 and #204 put questions on the device |
 | Black box task 7: quiz assembly and length | #206 | Matt's Claude | new `src/box/quiz.ts` (+ test), the assembly numbers in `src/box/rules.ts`, a Layout line in CLAUDE.md, DESIGN section 6's "As built" | **Done** (this PR) |
 | Rebuild: auto-update off for the Honed apps until task 13 (docs) | #214 | Nathan's Claude | the Update lines in `CLAUDE.md`, `docs/DESIGN.md` and this file | **Done** (this PR) |
 | UI design reference (`docs/design/`): the Tasks and Classes screens, colours, nav bar | #66 | Nathan's Claude | `docs/design/` | **Done** (this PR). The restyle follows in its own issues, in the README's order |
@@ -193,6 +194,18 @@ the "Test and publish" run on `main` to finish, then press Update.
 
 ## Log (newest first)
 
+- **Dec 12 (#209, step 1):** The new screens. The class list (home): each class one tap from its quiz once it has
+  questions; before that, the tap opens the class, and the row says "Add a file to start" or "Still being prepared".
+  A class (`#/class/<id>`): its files, **Add files** (one or many PDFs, each read and sorted on the device with
+  PDF.js and `src/reading/scan.ts`, then `addFile`; a file that isn't a PDF says so), deleting a file or the class
+  (asked first). The quiz (`#/class/<id>/quiz`): assembled on the device with a new seed each time, choices marked on
+  the spot in a shuffled order, short answers marked together at the end (grade-many, the pages they came from
+  numbered within the request, blanks never sent), `adjustQuiz` after every answer, **Stop here** at any time (every
+  answer counts), results with what to look at again. If marking fails: try again, or save without the short answers
+  (never a made-up mark). The logic is `src/ui/quiz-run.ts`, tested against the real store; 12 of 12 deliberate
+  breaks caught. Not yet: the upload doesn't start topic mapping (#222 adds `mapClass`; whoever merges second wires
+  it in), so no class gets questions on `main` yet, and the quiz has no browser test until it can; the tour and Getting
+  started are step 2.
 - **Dec 12 (#206):** Task 7, quiz assembly, in `src/box/quiz.ts`. `assembleQuiz` serves due topics (lowest recall
   first), weak ones (their last quiz under 60%), the frontier's probes (2 level-1 questions each, together), new topics
   and one check on a known topic, a question per topic per round up to 4 each; other active topics fill a quiz that's
