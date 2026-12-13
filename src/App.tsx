@@ -3,9 +3,12 @@ import { BackupWatcher } from './backup/BackupWatcher';
 import { APP_NAME } from './brand';
 import type { StudyStore } from './db/store';
 import { ClassesScreen } from './ui/ClassesScreen';
+import { ClassScreen } from './ui/ClassScreen';
 import { VaultContext } from './ui/lock-parts';
 import { mainPage, NavBar } from './ui/NavBar';
 import { pageKey, pageMotion, type PageMotion } from './ui/page-motion';
+import { QuizScreen } from './ui/QuizScreen';
+import { ExamScreen } from './ui/ExamScreen';
 import { go, href, useRoute, type Route } from './ui/route';
 import { SettingsScreen } from './ui/SettingsScreen';
 import { SetupScreen } from './ui/SetupScreen';
@@ -19,8 +22,8 @@ import type { Vault, VaultStatus } from './ui/vault';
 
 // The page frame: the name (back to the class list, the home page) and Lock, the current screen, a footer with
 // whether the app is ready to work offline, and on the main pages (Classes, Settings) the nav bar. Until the app is
-// unlocked, the only screen is setup (first run) or unlock. The black box rebuild's task 3 (#202) removed the
-// prototype's screens and background jobs; the new screens come with #209.
+// unlocked, the only screen is setup (first run) or unlock. The screens (#209): the class list, a class with its
+// files, and its quiz.
 export default function App({ store, vault }: { store: StudyStore; vault: Vault }) {
   const route = useRoute();
   // Bumped when another device's changes arrive (#105), so the pages that list things load again
@@ -108,7 +111,10 @@ function Screen({
 }) {
   return (
     <>
-      {route.name === 'classes' && <ClassesScreen key={dataVersion} />}
+      {route.name === 'classes' && <ClassesScreen key={dataVersion} tour={route.tour ?? false} />}
+      {route.name === 'class' && <ClassScreen key={`${route.courseId}:${dataVersion}`} courseId={route.courseId} />}
+      {route.name === 'quiz' && <QuizScreen key={route.courseId} courseId={route.courseId} />}
+      {route.name === 'exam' && <ExamScreen key={route.courseId} courseId={route.courseId} />}
       {route.name === 'settings' && <SettingsScreen onLock={onLock} onReplaced={onReplaced} />}
       {route.name === 'not-found' && (
         <section>

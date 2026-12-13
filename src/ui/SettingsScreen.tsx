@@ -25,6 +25,7 @@ import {
   usePrfSupported,
   useVault,
 } from './lock-parts';
+import { href } from './route';
 import { useStore } from './store-context';
 import { savedTheme, saveTheme, THEME_LABELS, THEMES, type Theme } from './theme';
 import { messageOf, useLoad } from './useLoad';
@@ -161,6 +162,11 @@ export function SettingsScreen({ onLock, onReplaced = () => {} }: { onLock: () =
       <ThisDevice onLock={onLock} initial={{ value: first.remembered }} />
 
       <BugButtonSetting />
+
+      <h3>Help</h3>
+      <p>
+        <a href={href({ name: 'classes', tour: true })}>How {APP_NAME} works</a> <span className="muted small">(the short tour from the first run)</span>
+      </p>
 
 
       {removing && (
