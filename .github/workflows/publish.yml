@@ -162,7 +162,7 @@ jobs:
             -p 3001:3001 aw-study-ai:test
           for i in $(seq 1 20); do curl -fsS http://127.0.0.1:3001/healthz && break; sleep 1; done
           curl -fsS http://127.0.0.1:3001/healthz
-          test "$(curl -s -o /dev/null -w '%{http_code}' -X POST -H 'content-type: application/json' -d '{}' http://127.0.0.1:3001/ai/explain)" = 401
+          test "$(curl -s -o /dev/null -w '%{http_code}' -X POST -H 'content-type: application/json' -d '{}' http://127.0.0.1:3001/ai/chat)" = 401
           test "$(docker exec helper id -un)" = node
           docker exec helper claude --version
           docker logs helper
