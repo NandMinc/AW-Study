@@ -17,6 +17,7 @@ import type { Attempt, BoxStore, FilePage, Level, PageReading, PageRef, Practice
 import { openPdf } from '../viewer/pdf';
 import type { AiBackend, MadeQuestion, MakeQuestionsRequest, QuestionMix, SlideText } from './backend';
 import { pageText } from './map-class';
+import { usageRecords, type HelperUsage } from './usage';
 
 /** What one topic needs written. */
 export interface PracticeNeed {
@@ -193,7 +194,8 @@ export function toQuestionInputs(made: (MadeQuestion & { model?: string })[], to
  * Writes the practice sets the class needs now, while the app is open (no account needed), one topic at a time.
  * Gives how many questions were added. Fails as the AI fails (AiError); what was added before that stays.
  */
-export async function writePracticeNow(store: BoxStore, ai: AiBackend, courseId: string, options: { signal?: AbortSignal } = {}): Promise<number> {
+export async function writePracticeNow(store: BoxStore, ai: AiBackend, courseId: string, options: { now?: () => Date; signal?: AbortSignal } = {}): Promise<number> {
+  const now = options.now ?? (() => new Date());
   const map = await store.getTopicMap(courseId);
   let added = 0;
   for (const need of practiceNeeds(map, await store.listQuestions(courseId), await store.listAttempts(courseId))) {
@@ -206,14 +208,21 @@ export async function writePracticeNow(store: BoxStore, ai: AiBackend, courseId:
       for (const [i, image] of images) {
         const p = pages[i]!;
         const read = await ai.readPage({ text: p.plain, image }, options.signal);
+        await keepUsage(store, read.usage, { courseId, at: now().toISOString() });
         await store.savePageReading({ fileId: p.ref.fileId, page: p.ref.page, fingerprint: p.fingerprint, ...read.reading, model: read.model });
       }
       if (images.size) pages = await topicPages(store, topic);
     }
     const existing = await store.listQuestions(courseId);
     const made = await ai.makeQuestions(practiceRequest(pages, need, existing), options.signal);
-    const inputs = toQuestionInputs(made, topic.id, pages.map((p) => p.ref), need.variantOf, existing);
+    await keepUsage(store, made.usage, { courseId, refill: need.reason === 'refill', at: now().toISOString() });
+    const inputs = toQuestionInputs(made.questions, topic.id, pages.map((p) => p.ref), need.variantOf, existing);
     if (inputs.length) added += (await store.addQuestions(courseId, inputs)).length;
   }
   return added;
+}
+
+/** Every AI request leaves a usage record (#208), kept before its answer is used: it cost the same either way. */
+async function keepUsage(store: BoxStore, usage: HelperUsage[], context: { courseId: string; refill?: boolean; at: string }) {
+  for (const record of usageRecords(usage, context)) await store.recordUsage(record);
 }

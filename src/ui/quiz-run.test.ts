@@ -99,6 +99,8 @@ describe('a class’s quiz', () => {
     expect(sent[1]!.slides).toEqual([{ page: 1, text: 'Page 2 says alpha and beta' }, { page: 2, text: 'Week 2 page 2' }]);
     expect(sent[1]!.items.at(-1)!.page).toBe(2);
     expect(marks.get(added[1]!.id)).toMatchObject({ mark: 1, outOf: 2 });
+    // Each request's cost kept under the class, as marking (#208)
+    expect((await store.listUsage(course.id)).map((u) => u.kind)).toEqual(['mark', 'mark']);
 
     // Saved with their marks; or, when they couldn't be marked, without them (never a made-up mark)
     const run = { courseId: course.id, seed: 1, startedAt: NOW.toISOString(), finishedAt: NOW.toISOString(), exam: null };

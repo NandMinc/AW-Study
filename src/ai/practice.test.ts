@@ -221,11 +221,27 @@ describe('writing them now (no account), against the store', () => {
     expect((await store.listPageReadings(file.id))[0]).toMatchObject({ page: 1, pictureText: 'Words from the picture.' });
     const asked = ai.calls.find((c) => c.job === 'makeQuestions') as Extract<FakeAiBackend['calls'][number], { job: 'makeQuestions' }>;
     expect(asked.request.pages[0]!.text).toContain('Words from the picture.');
+    expect((await store.listUsage(course.id)).map((u) => [u.kind, u.model]).sort()).toEqual([['practice-set', 'claude-sonnet-5-5'], ['read', 'claude-haiku-5-5']]);
     // Its kinds are easy now (the fake reads a diagram): a refill doesn't read it again
     const seen = (await store.listQuestions(course.id)).filter((q) => q.level === 1).slice(0, 3);
     await store.recordAttempt({ courseId: course.id, profile: 'quiz', examTopicIds: null, seed: 1, startedAt: '2026-12-12T10:00:00.000Z', finishedAt: '2026-12-12T10:05:00.000Z', answers: seen.map((q) => ({ form: 'choice', questionId: q.id, chosen: 0, ms: 1 })) });
     await writePracticeNow(store, ai, course.id);
     expect(ai.calls.filter((c) => c.job === 'readPage')).toHaveLength(1);
+  });
+
+  it('every request leaves a usage record under the class: first sets as practice sets, a refill as a refill (#208)', async () => {
+    await mapped();
+    const ai = new FakeAiBackend();
+    await writePracticeNow(store, ai, course.id, { now: () => new Date('2026-12-12T09:30:00Z') });
+    const first = await store.listUsage(course.id);
+    expect(first.map((u) => [u.kind, u.courseId])).toEqual(Array(3).fill(['practice-set', course.id]));
+    expect(first.length).toBe(ai.calls.filter((c) => c.job === 'makeQuestions').length);
+    const seen = (await store.listQuestions(course.id)).filter((x) => x.topicId === 't1' && x.level === 1 && x.form === 'choice').slice(0, 3);
+    await store.recordAttempt({ courseId: course.id, profile: 'quiz', examTopicIds: null, seed: 1, startedAt: '2026-12-12T10:00:00.000Z', finishedAt: '2026-12-12T10:05:00.000Z', answers: seen.map((q) => ({ form: 'choice', questionId: q.id, chosen: 0, ms: 1 })) });
+    await writePracticeNow(store, ai, course.id, { now: () => new Date('2026-12-12T10:30:00Z') });
+    const kinds = (await store.listUsage(course.id)).filter((u) => u.at === '2026-12-12T10:30:00.000Z').map((u) => u.kind);
+    expect(kinds.sort()).toEqual(['practice-set', 'refill']); // t4 came into the lookahead; t1 ran low
+    expect(kinds.length).toBe(ai.calls.filter((c) => c.job === 'makeQuestions').length - 3);
   });
 
   it('after a quiz: refills what ran low as variants, and brings the next topic into the lookahead', async () => {

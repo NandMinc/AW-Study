@@ -3,6 +3,7 @@
 // go to the AI, once, at the end (grade-many). Multiple choice is marked here on the spot, and again by the store
 // against the stored question when the attempt is saved.
 import type { AiBackend, Grade, SlideText } from '../ai/backend';
+import { usageRecords } from '../ai/usage';
 import { replay } from '../box/learner';
 import { assembleQuiz, questionPool, seeded, type Answered, type Assembly, type QuizInput } from '../box/quiz';
 import type { ExamInput } from '../box/exam';
@@ -71,9 +72,10 @@ export function toAnswered(given: Given[], questions: Map<string, PracticeQuesti
 
 /**
  * Marks the short answers through the AI, MARK_PER_REQUEST at a time, with the text of the pages each question came
- * from. A blank answer is 0 and never sent. Returns each one's grade by question id.
+ * from. A blank answer is 0 and never sent. Returns each one's grade by question id. Each request's cost is kept as a
+ * usage record under the class (#208).
  */
-export async function markShortAnswers(store: BoxStore, ai: AiBackend, given: Given[], questions: Map<string, PracticeQuestion>, signal?: AbortSignal): Promise<Map<string, Grade>> {
+export async function markShortAnswers(store: BoxStore, ai: AiBackend, given: Given[], questions: Map<string, PracticeQuestion>, signal?: AbortSignal, now: () => Date = () => new Date()): Promise<Map<string, Grade>> {
   const marks = new Map<string, Grade>();
   const shorts = given.flatMap((g) => {
     const q = questions.get(g.questionId);
@@ -103,7 +105,8 @@ export async function markShortAnswers(store: BoxStore, ai: AiBackend, given: Gi
       }
     }
     const items = batch.map(({ g, q }) => ({ question: q.question, points: q.points, answer: g.typed.trim(), page: numbered.get(`${q.sources[0]!.fileId}#${q.sources[0]!.page}`)! }));
-    const grades = await ai.gradeMany({ slides, items }, signal);
+    const { grades, usage } = await ai.gradeMany({ slides, items }, signal);
+    for (const record of usageRecords(usage, { courseId: batch[0]!.q.courseId, at: now().toISOString() })) await store.recordUsage(record);
     batch.forEach(({ q }, k) => marks.set(q.id, grades[k]!));
   }
   return marks;

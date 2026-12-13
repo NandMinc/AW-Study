@@ -9,8 +9,10 @@ import {
   type ChatRequest,
   type ChatResult,
   type GradeManyRequest,
+  type GradeManyResult,
   type GradeRequest,
   type MadeQuestion,
+  type MadeQuestionsResult,
   type MakeQuestionsRequest,
   type MapTopicsRequest,
   type MapTopicsResult,
@@ -43,14 +45,14 @@ export class FakeAiBackend implements AiBackend {
   }
 
   /** `count` questions over the slides with text: with a `mix`, its levels and short answers in that order; without, level 2. */
-  async makeQuestions(request: MakeQuestionsRequest): Promise<MadeQuestion[]> {
+  async makeQuestions(request: MakeQuestionsRequest): Promise<MadeQuestionsResult> {
     this.record({ job: 'makeQuestions', request });
     const pages = request.pages.filter((p) => p.text.trim() !== '');
     if (pages.length === 0) throw new AiError('unavailable', 'Nothing to ask about.');
     const kinds: (Level | 'short')[] = request.mix
       ? [...request.mix.choice.flatMap((n, i) => Array<Level>(n).fill((i + 1) as Level)), ...Array<'short'>(request.mix.short).fill('short')]
       : Array<Level>(request.count).fill(2);
-    return kinds.map((kind, i): MadeQuestion => {
+    const questions = kinds.map((kind, i): MadeQuestion => {
       const page = pages[i % pages.length]!;
       const fact = firstWords(page.text);
       if (kind === 'short') {
@@ -66,6 +68,7 @@ export class FakeAiBackend implements AiBackend {
         explanation: `Slide ${page.page} says “${fact}”.`,
       };
     });
+    return { questions, usage: [{ kind: 'practice-set', model: 'claude-sonnet-5-5', tokensIn: 2000, tokensOut: 400, ms: 20, calls: 1 }] };
   }
 
   async makeWrittenQuestions(request: WrittenRequest): Promise<WrittenQuestion[]> {
@@ -87,13 +90,14 @@ export class FakeAiBackend implements AiBackend {
   }
 
   /** Like gradeAnswer, one per item: a point is made when the answer contains it. */
-  async gradeMany(request: GradeManyRequest) {
+  async gradeMany(request: GradeManyRequest): Promise<GradeManyResult> {
     this.record({ job: 'gradeMany', request });
-    return request.items.map((item) => {
+    const grades = request.items.map((item) => {
       const answer = item.answer.toLowerCase();
       const mark = item.points.filter((p) => answer.includes(p.toLowerCase())).length;
       return { mark, outOf: item.points.length, feedback: mark === item.points.length ? 'All there.' : 'Some points are missing.' };
     });
+    return { grades, usage: [{ kind: 'mark', model: 'claude-sonnet-5-5', tokensIn: 800, tokensOut: 120, ms: 10, calls: 1 }] };
   }
 
 
@@ -110,7 +114,7 @@ export class FakeAiBackend implements AiBackend {
 
   async readPage(request: ReadPageRequest): Promise<PageReadingResult> {
     this.record({ job: 'readPage', request });
-    return { model: 'claude-haiku-5-5', reading: { pictureText: 'Words from the picture.', figures: [{ label: 'Figure 1', description: 'A fake figure.' }], kinds: ['diagram'], decorativeOnly: false } };
+    return { model: 'claude-haiku-5-5', reading: { pictureText: 'Words from the picture.', figures: [{ label: 'Figure 1', description: 'A fake figure.' }], kinds: ['diagram'], decorativeOnly: false }, usage: [{ kind: 'read', model: 'claude-haiku-5-5', tokensIn: 1500, tokensOut: 100, ms: 10, calls: 1 }] };
   }
 
   /**

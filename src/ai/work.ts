@@ -192,7 +192,7 @@ async function sendPractice(store: StudyStore, key: ResultsKey, accountId: strin
     const pages = withPictures(found, images);
     const request = practiceRequest(pages, need, questions);
     const id = crypto.randomUUID();
-    const note: WorkNote = { kind: 'practice', courseId, topicId: topic.id, refs: pages.map((p) => p.ref), variantOf: need.variantOf };
+    const note: WorkNote = { kind: 'practice', courseId, topicId: topic.id, refs: pages.map((p) => p.ref), variantOf: need.variantOf, refill: need.reason === 'refill' };
     const body = {
       id,
       accountId,
@@ -253,7 +253,7 @@ async function fileResults(store: StudyStore, key: ResultsKey, accountId: string
       continue;
     }
     const usage = readUsage(out.usage);
-    for (const u of usageRecords(usage, { courseId: note.courseId, mode: note.kind === 'map' ? note.mode : null, at: now.toISOString() })) await store.recordUsage(u);
+    for (const u of usageRecords(usage, { courseId: note.courseId, mode: note.kind === 'map' ? note.mode : null, refill: note.kind === 'practice' && note.refill === true, at: now.toISOString() })) await store.recordUsage(u);
     if (note.kind === 'practice') {
       // Not looked at again because of this: the next sets follow the student (a quiz), never one set the next
       questions += await filePractice(store, note, out.result);

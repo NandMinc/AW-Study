@@ -38,6 +38,12 @@ export interface ShortMadeQuestion {
 /** What makeQuestions gives: each fits the store's QuestionInput as it is. */
 export type MadeQuestion = McQuestion | ShortMadeQuestion;
 
+/** The questions written, and what writing them cost (#208). */
+export interface MadeQuestionsResult {
+  questions: MadeQuestion[];
+  usage: HelperUsage[];
+}
+
 /** How many of each to write (#121): multiple choice at levels 1, 2 and 3, and short answers. Adds up to `count`. */
 export interface QuestionMix {
   choice: [number, number, number];
@@ -96,6 +102,12 @@ export interface Grade {
   feedback: string;
 }
 
+/** A quiz's short answers marked (gradeMany): one grade per item, in order, and what marking them cost (#208). */
+export interface GradeManyResult {
+  grades: Grade[];
+  usage: HelperUsage[];
+}
+
 /**
  * Ask Claude about a question (#207; DESIGN "The black box", section 8), as sent to the helper's chat job: exactly these
  * fields (helper/chat.mjs refuses any other). The question as stored, the student's answer, the text and readings of
@@ -125,6 +137,8 @@ export interface ReadPageRequest {
 export interface PageReadingResult {
   model: string;
   reading: { pictureText: string; figures: { label: string; description: string }[]; kinds: ReadingKind[]; decorativeOnly: boolean };
+  /** What reading it cost (#208). */
+  usage: HelperUsage[];
 }
 
 /**
@@ -155,12 +169,12 @@ export interface AiStatus {
 export interface AiBackend {
   /** Whether you're signed in for AI; fails like the jobs do ('signed-out', 'not-allowed', 'offline'...). */
   status(signal?: AbortSignal): Promise<AiStatus>;
-  makeQuestions(request: MakeQuestionsRequest, signal?: AbortSignal): Promise<MadeQuestion[]>;
+  makeQuestions(request: MakeQuestionsRequest, signal?: AbortSignal): Promise<MadeQuestionsResult>;
   /** Short-answer questions for exam practice (#87), checked on the device like the others. */
   makeWrittenQuestions(request: WrittenRequest, signal?: AbortSignal): Promise<WrittenQuestion[]>;
   gradeAnswer(request: GradeRequest, signal?: AbortSignal): Promise<Grade>;
   /** A quiz's short answers in one request (#121): one Grade per item, in order, or an error (never a guess). */
-  gradeMany(request: GradeManyRequest, signal?: AbortSignal): Promise<Grade[]>;
+  gradeMany(request: GradeManyRequest, signal?: AbortSignal): Promise<GradeManyResult>;
   /** Ask Claude (#207): one turn of the chat about a question. Never touches the learner model: it's only a reply. */
   chat(request: ChatRequest, signal?: AbortSignal): Promise<ChatResult>;
   /** Reads one page now (#175): a page the batch hasn't read yet. */

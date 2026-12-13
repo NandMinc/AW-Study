@@ -217,7 +217,8 @@ describe('checking replies on the device', () => {
 describe('FakeAiBackend', () => {
   it('makes valid questions from the slides, records calls, and can fail on demand', async () => {
     const fake = new FakeAiBackend();
-    const questions = await fake.makeQuestions({ pages: SLIDES, count: 3 });
+    const { questions, usage } = await fake.makeQuestions({ pages: SLIDES, count: 3 });
+    expect(usage.map((u) => u.kind)).toEqual(['practice-set']);
     expect(checkQuestions({ questions }, [21, 22], 3)).toHaveLength(3); // passes the real checks
     expect((await fake.gradeAnswer({ question: 'q', points: ['share', 'pair'], answer: 'They share a pair.', slides: SLIDES })).mark).toBe(2);
     expect(fake.calls.map((c) => c.job)).toEqual(['makeQuestions', 'gradeAnswer']);
@@ -255,7 +256,7 @@ describe('exam style (#121)', () => {
 
   it('makeQuestions sends the mix, and checks the reply against it', async () => {
     const { seen, fetcher } = fakeFetch(() => json(200, { questions: [short(), short({ question: 'Extra?' }), good()] }));
-    const made = await new HttpAiBackend('/ai/', fetcher).makeQuestions({ pages: SLIDES, count: 2, mix: { choice: [1, 0, 0], short: 1 } });
+    const { questions: made } = await new HttpAiBackend('/ai/', fetcher).makeQuestions({ pages: SLIDES, count: 2, mix: { choice: [1, 0, 0], short: 1 } });
     expect(made.map((q) => q.form)).toEqual(['short', 'choice']);
     expect(JSON.parse(seen[0]!.init.body as string)).toMatchObject({ mix: { choice: [1, 0, 0], short: 1 } });
   });
@@ -267,7 +268,7 @@ describe('exam style (#121)', () => {
 
   it('gradeMany posts to /ai/grade-many and gives one grade per answer, out of its points', async () => {
     const { seen, fetcher } = fakeFetch(() => json(200, { marks: [{ mark: 1, feedback: 'Half.' }, { mark: 0, feedback: 'Blank.' }] }));
-    expect(await new HttpAiBackend('/ai/', fetcher).gradeMany({ slides: SLIDES, items })).toEqual([
+    expect((await new HttpAiBackend('/ai/', fetcher).gradeMany({ slides: SLIDES, items })).grades).toEqual([
       { mark: 1, outOf: 2, feedback: 'Half.' },
       { mark: 0, outOf: 1, feedback: 'Blank.' },
     ]);
@@ -289,7 +290,7 @@ describe('exam style (#121)', () => {
 
   it('the fake follows the mix, passes the real checks, and marks many', async () => {
     const fake = new FakeAiBackend();
-    const made = await fake.makeQuestions({ pages: SLIDES, count: 4, mix: { choice: [1, 1, 1], short: 1 } });
+    const { questions: made } = await fake.makeQuestions({ pages: SLIDES, count: 4, mix: { choice: [1, 1, 1], short: 1 } });
     expect(made.map((q) => [q.form, q.level])).toEqual([
       ['choice', 1],
       ['choice', 2],
@@ -297,8 +298,37 @@ describe('exam style (#121)', () => {
       ['short', 3],
     ]);
     expect(checkQuestions({ questions: made }, pages, 4, { choice: [1, 1, 1], short: 1 })).toHaveLength(4);
-    expect((await fake.gradeMany({ slides: SLIDES, items })).map((g) => g.mark)).toEqual([1, 0]);
+    const marked = await fake.gradeMany({ slides: SLIDES, items });
+    expect(marked.grades.map((g) => g.mark)).toEqual([1, 0]);
+    expect(marked.usage.map((u) => u.kind)).toEqual(['mark']);
     expect(fake.calls.map((c) => c.job)).toEqual(['makeQuestions', 'gradeMany']);
+  });
+});
+
+describe('usage from the direct jobs (#208)', () => {
+  const usage = [{ kind: 'read', model: 'claude-haiku-5-5', tokensIn: 1200, tokensOut: 80, ms: 2_000, calls: 1 }];
+  const reading = { pictureText: 'A graph.', figures: [], kinds: ['graph'], decorativeOnly: false };
+
+  it('makeQuestions gives the questions with what they cost; none said is none', async () => {
+    const said = [{ ...usage[0], kind: 'practice-set' }];
+    const { fetcher } = fakeFetch(() => json(200, { questions: [good()], usage: said }));
+    expect((await new HttpAiBackend('/ai/', fetcher).makeQuestions({ pages: SLIDES, count: 1 })).usage).toEqual(said);
+    const bare = fakeFetch(() => json(200, { questions: [good()] }));
+    expect((await new HttpAiBackend('/ai/', bare.fetcher).makeQuestions({ pages: SLIDES, count: 1 })).usage).toEqual([]);
+  });
+
+  it('gradeMany gives the grades with what marking them cost', async () => {
+    const said = [{ ...usage[0], kind: 'mark', model: 'claude-sonnet-5-5' }];
+    const { fetcher } = fakeFetch(() => json(200, { marks: [{ mark: 1, feedback: 'Yes.' }], usage: said }));
+    const items = [{ question: 'What is a covalent bond?', points: ['share'], answer: 'They share.', page: 21 }];
+    expect(await new HttpAiBackend('/ai/', fetcher).gradeMany({ slides: SLIDES, items })).toEqual({ grades: [{ mark: 1, outOf: 1, feedback: 'Yes.' }], usage: said });
+  });
+
+  it('readPage gives only the checked fields: the model, the reading and the usage, a bad entry left out', async () => {
+    const { seen, fetcher } = fakeFetch(() => json(200, { model: 'claude-haiku-5-5', reading, usage: [...usage, { kind: 'nope' }], extra: 'dropped' }));
+    const read = await new HttpAiBackend('/ai/', fetcher).readPage({ text: 'Growth', image: new Uint8Array([1, 2, 3]) });
+    expect(seen[0]?.url).toBe('/ai/read');
+    expect(read).toEqual({ model: 'claude-haiku-5-5', reading, usage });
   });
 });
 
