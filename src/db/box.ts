@@ -328,7 +328,10 @@ export function boxMethods(ctx: StoreContext): BoxStore {
         });
         const fileName = String(input.fileName ?? '').slice(0, 255);
         const title = text(input.title?.trim() || fileName.replace(/\.pdf$/i, ''), FILE_TITLE_MAX, 'A file title');
-        const now = iso();
+        // Upload order is course order's tie-break (#221): a file is always later than the class's newest, even when
+        // a whole term is added within one millisecond
+        const newest = Math.max(0, ...(await filesOf(course.id)).map((f) => Date.parse(f.createdAt)));
+        const now = new Date(Math.max(ctx.clock().getTime(), newest + 1)).toISOString();
         const file: ClassFile = { id: ctx.newId(), courseId: course.id, title, fileName, pageCount: pages.length, byteSize: input.data.length, createdAt: now, updatedAt: now };
         const [fileRow, dataRow, pagesRow, log] = await Promise.all([
           seal('files', { ...file }),
