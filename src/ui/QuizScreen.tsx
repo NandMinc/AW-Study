@@ -2,20 +2,18 @@
 // device (task 7's assembly, through quiz-run.ts): no AI, works offline. One question at a time; multiple choice is
 // marked on the spot with its explanation, short answers wait to be marked together at the end. After each answer
 // the box may end the quiz early or add questions. The student can stop at any time: every answer given counts.
-import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { AiError, type Grade } from '../ai/backend';
-import { signInUrl } from '../ai/http';
+import { useRef, useState, type ReactNode } from 'react';
 import { adjustQuiz, seeded } from '../box/quiz';
 import { deviceTimeZone } from '../lib/studyDay';
-import type { Attempt, OptionIndex, PlanChange, PracticeQuestion, QuizPlan } from '../types/box';
-import { useAi } from './ai-context';
+import type { OptionIndex, PlanChange, PracticeQuestion, QuizPlan } from '../types/box';
 import { MathText } from './MathText';
-import { markShortAnswers, saveQuiz, startQuiz, toAnswered, type Given, type QuizStart } from './quiz-run';
+import { startQuiz, toAnswered, type Given, type QuizStart } from './quiz-run';
+import { Results, useFinish } from './Results';
 import { href } from './route';
 import { useStore } from './store-context';
-import { messageOf, useLoad } from './useLoad';
+import { useLoad } from './useLoad';
 
-const LETTERS = ['A', 'B', 'C', 'D'];
+export const LETTERS = ['A', 'B', 'C', 'D'];
 
 export function QuizScreen({ courseId }: { courseId: string }) {
   const store = useStore();
@@ -59,69 +57,17 @@ export function QuizScreen({ courseId }: { courseId: string }) {
 }
 
 type Ready = Extract<QuizStart, { kind: 'ready' }>;
-type Marking = { state: 'running' } | { state: 'failed'; message: string; signIn: boolean } | { state: 'done'; marks: Map<string, Grade> | null };
 
 function Quiz({ start, seed, startedAt }: { start: Ready; seed: number; startedAt: string }) {
-  const store = useStore();
-  const ai = useAi();
   const [plan, setPlan] = useState<QuizPlan>(start.assembly.plan);
   const [given, setGiven] = useState<Given[]>([]);
   const [showing, setShowing] = useState(0); // the question on screen
   const [typed, setTyped] = useState('');
-  const [finished, setFinished] = useState<string | null>(null); // finishedAt
-  const [marking, setMarking] = useState<Marking | null>(null);
-  const [saved, setSaved] = useState<Attempt | null>(null);
-  const [problem, setProblem] = useState<string | null>(null);
   const shownAt = useRef(performance.now());
-  const abort = useRef<AbortController | null>(null);
-  useEffect(() => () => abort.current?.abort(), []);
-  const courseId = start.course.id;
+  const finishing = useFinish(start.questions, { courseId: start.course.id, seed, startedAt, exam: null });
+  const finish = finishing.finish;
 
-  const save = async (all: Given[], marks: Map<string, Grade> | null, finishedAt: string) => {
-    setProblem(null);
-    try {
-      setSaved(await saveQuiz(store, { courseId, seed, startedAt, finishedAt }, all, marks));
-    } catch (err) {
-      setProblem(messageOf(err));
-    }
-  };
-
-  const finish = async (all: Given[]) => {
-    const finishedAt = new Date().toISOString();
-    setFinished(finishedAt);
-    if (all.length === 0) return;
-    if (!all.some((g) => g.form === 'short')) {
-      setMarking({ state: 'done', marks: null });
-      return save(all, null, finishedAt);
-    }
-    setMarking({ state: 'running' });
-    abort.current = new AbortController();
-    try {
-      const marks = await markShortAnswers(store, ai, all, start.questions, abort.current.signal);
-      setMarking({ state: 'done', marks });
-      await save(all, marks, finishedAt);
-    } catch (err) {
-      if (err instanceof AiError && err.code === 'cancelled') return;
-      setMarking({ state: 'failed', message: messageOf(err), signIn: err instanceof AiError && err.code === 'signed-out' });
-    } finally {
-      abort.current = null;
-    }
-  };
-
-  if (finished) {
-    return (
-      <Results
-        start={start}
-        given={given}
-        marking={marking}
-        saved={saved}
-        problem={problem}
-        onRetryMarking={() => void finish(given)}
-        onSaveWithout={() => (setMarking({ state: 'done', marks: null }), void save(given, null, finished))}
-        onRetrySave={() => void save(given, marking?.state === 'done' ? marking.marks : null, finished)}
-      />
-    );
-  }
+  if (finishing.finished) return <Results start={start} given={given} finishing={finishing} />;
 
   const item = plan.items[showing]!;
   const question = start.questions.get(item.questionId)!;
@@ -197,7 +143,7 @@ function Quiz({ start, seed, startedAt }: { start: Ready; seed: number; startedA
 }
 
 /** The four options in an order of their own for this quiz and question (the stored order would teach "it's C"). */
-function shuffled(seed: number, index: number): OptionIndex[] {
+export function shuffled(seed: number, index: number): OptionIndex[] {
   const random = seeded(seed + index * 7919);
   const order: OptionIndex[] = [0, 1, 2, 3];
   for (let i = order.length - 1; i > 0; i--) {
@@ -276,148 +222,4 @@ function ChoiceQuestion({
       )}
     </div>
   );
-}
-
-function Results({
-  start,
-  given,
-  marking,
-  saved,
-  problem,
-  onRetryMarking,
-  onSaveWithout,
-  onRetrySave,
-}: {
-  start: Ready;
-  given: Given[];
-  marking: Marking | null;
-  saved: Attempt | null;
-  problem: string | null;
-  onRetryMarking: () => void;
-  onSaveWithout: () => void;
-  onRetrySave: () => void;
-}) {
-  const classHref = href({ name: 'class', courseId: start.course.id });
-  const choices = given.filter((g): g is Extract<Given, { form: 'choice' }> => g.form === 'choice');
-  const missed = choices.filter((g) => {
-    const q = start.questions.get(g.questionId);
-    return q?.form === 'choice' && q.answer !== g.chosen;
-  });
-  const marks = marking?.state === 'done' ? marking.marks : null;
-  const shorts = given.filter((g): g is Extract<Given, { form: 'short' }> => g.form === 'short');
-
-  return (
-    <div className="stack" data-testid="quiz-done">
-      {given.length === 0 ? (
-        <p className="muted">No questions answered, so there’s nothing to save.</p>
-      ) : saved ? (
-        <p className="score" data-testid="quiz-score">
-          {formatRight(saved.right)} of {saved.asked} right ({Math.round(saved.score * 100)}%)
-        </p>
-      ) : marking?.state === 'running' ? (
-        <p className="muted" role="status">
-          Marking your short answers…
-        </p>
-      ) : marking?.state === 'failed' ? (
-        <div className="stack">
-          <p className="error" role="alert">
-            Your short answers couldn’t be marked: {marking.message}
-          </p>
-          {marking.signIn && (
-            <p className="muted">
-              <a href={signInUrl()} target="_blank" rel="noopener">
-                Sign in for AI
-              </a>{' '}
-              (opens a new tab: sign in, close it, then press Try marking again).
-            </p>
-          )}
-          <div className="row">
-            <button type="button" className="primary" onClick={onRetryMarking}>
-              Try marking again
-            </button>
-            {choices.length > 0 && (
-              <button type="button" onClick={onSaveWithout}>
-                Save without them
-              </button>
-            )}
-          </div>
-          <p className="muted small">
-            {choices.length > 0 ? 'Saved without them, the short answers don’t count. Your multiple-choice answers are kept either way.' : 'This quiz was only short answers, so there’s nothing to save without them.'}
-          </p>
-        </div>
-      ) : problem ? (
-        <>
-          <p className="error" role="alert">
-            Couldn’t save this quiz: {problem}
-          </p>
-          <button type="button" onClick={onRetrySave}>
-            Try saving again
-          </button>
-        </>
-      ) : (
-        <p className="muted">Saving…</p>
-      )}
-
-      {marks && shorts.length > 0 && (
-        <>
-          <h3>Your short answers</h3>
-          <ul className="list" data-testid="short-results">
-            {shorts.map((g) => {
-              const q = start.questions.get(g.questionId) as Extract<PracticeQuestion, { form: 'short' }>;
-              const m = marks.get(g.questionId)!;
-              return (
-                <li key={g.questionId} className="item">
-                  <div className="item-main stack">
-                    <span>
-                      <MathText text={q.question} />
-                    </span>
-                    <span className="small prewrap">{g.typed.trim() || 'No answer.'}</span>
-                    <span className="small" data-testid="short-mark">
-                      {m.mark} of {m.outOf}: {m.feedback}
-                    </span>
-                    {m.mark < m.outOf && <span className="muted small">A full answer says: {q.points.join('; ')}.</span>}
-                  </div>
-                </li>
-              );
-            })}
-          </ul>
-        </>
-      )}
-      {missed.length > 0 && (
-        <>
-          <h3>To look at again</h3>
-          <ul className="list" data-testid="missed">
-            {missed.map((g) => {
-              const q = start.questions.get(g.questionId) as Extract<PracticeQuestion, { form: 'choice' }>;
-              return (
-                <li key={g.questionId} className="item">
-                  <div className="item-main">
-                    <span>
-                      <MathText text={q.question} />
-                    </span>
-                    <span className="small">
-                      Answer: <MathText text={q.options[q.answer]} />
-                    </span>
-                  </div>
-                </li>
-              );
-            })}
-          </ul>
-        </>
-      )}
-      <div className="row">
-        <a className="button primary" href={href({ name: 'classes' })}>
-          Done
-        </a>
-        <a className="button" href={classHref}>
-          Back to {start.course.name}
-        </a>
-      </div>
-    </div>
-  );
-}
-
-/** "7" or "6.5": short answers count mark ÷ points. */
-function formatRight(n: number): string {
-  return Number.isInteger(n) ? String(n) : n.toFixed(1).replace(/\.0$/, '');
 }

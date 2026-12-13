@@ -10,6 +10,7 @@ describe('parseRoute', () => {
     expect(parseRoute('#/tour')).toEqual({ name: 'classes', tour: true });
     expect(parseRoute('#/class/c-1_A')).toEqual({ name: 'class', courseId: 'c-1_A' });
     expect(parseRoute('#/class/c1/quiz')).toEqual({ name: 'quiz', courseId: 'c1' });
+    expect(parseRoute('#/class/c1/exam')).toEqual({ name: 'exam', courseId: 'c1' });
   });
 
   it('treats the prototype’s addresses (removed in #202) and anything else as not found', () => {
@@ -21,7 +22,7 @@ describe('parseRoute', () => {
 
 describe('href', () => {
   it('round-trips every route', () => {
-    const routes: Exclude<Route, { name: 'not-found' }>[] = [{ name: 'classes' }, { name: 'classes', tour: true }, { name: 'settings' }, { name: 'class', courseId: 'c1' }, { name: 'quiz', courseId: 'c1' }];
+    const routes: Exclude<Route, { name: 'not-found' }>[] = [{ name: 'classes' }, { name: 'classes', tour: true }, { name: 'settings' }, { name: 'class', courseId: 'c1' }, { name: 'quiz', courseId: 'c1' }, { name: 'exam', courseId: 'c1' }];
     for (const route of routes) expect(parseRoute(href(route))).toEqual(route);
   });
 });

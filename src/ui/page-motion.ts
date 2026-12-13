@@ -13,7 +13,7 @@ export function pageKey(route: Route): string {
 }
 
 /** How deep a screen is: the class list, then a class, then its quiz. */
-const DEPTH: Partial<Record<Route['name'], number>> = { classes: 0, class: 1, quiz: 2 };
+const DEPTH: Partial<Record<Route['name'], number>> = { classes: 0, class: 1, quiz: 2, exam: 2 };
 
 /** How the screen for `to` comes in after `from`, or null when it's the same screen. */
 export function pageMotion(from: Route, to: Route): PageMotion | null {

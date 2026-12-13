@@ -85,6 +85,7 @@ slides" and "M6: AI helper and quizzes":
 | Black box rebuild, task 1: the design PR (DESIGN.md rewritten, SECURITY.md's AI paths, CLAUDE.md) | #199 | Matt's Claude | `docs/DESIGN.md`, `docs/SECURITY.md` (the AI section, the background-work passages, backups), `CLAUDE.md` (the product paragraph, the schedule and AI rules), this file | **Done** (PR #200). Tasks 2-13: issues to make from DESIGN's Build order |
 | Black box task 2: the contracts | #201 | Matt's Claude | new `src/types/box.ts` (+ test), SECURITY.md's "After the black box rebuild" table and backup version 2, a Layout line in CLAUDE.md | **Done** (PR #213) |
 | Black box task 10: the new screens, step 1 (class list, a class's files and upload, the quiz) | #209 | Matt's Claude | `src/ui/` (`ClassesScreen`, new `ClassScreen`, `QuizScreen`, `quiz-run.ts`, `upload.ts`, the class and quiz routes and their motion), the screens in `src/App.tsx`, new `tests/browsers/classes.spec.ts` | Step 1 **done** (PR #228); step 2, the tour and Getting started (`GettingStarted`, `getting-started.ts`, the tour flags in `playwright.config.ts`, `first-run.spec.ts`), **in review** (this PR). Left: the quiz's browser test once #203 and #204 put questions on the device |
+| Black box task 11: Give exam | #210 | Matt's Claude | new `src/box/exam.ts` (+ test), the exam numbers in `src/box/rules.ts`, new `src/ui/ExamScreen.tsx` and `src/ui/Results.tsx` (the end, moved out of `QuizScreen`), `examSetup` and the exam in `saveQuiz` (`src/ui/quiz-run.ts`), the exam route, the Give exam buttons, `tests/browsers/classes.spec.ts` | **In review** (this PR). Left for #204: a chosen topic with no questions yet is left out, not written as a priority job |
 | Black box task 7: quiz assembly and length | #206 | Matt's Claude | new `src/box/quiz.ts` (+ test), the assembly numbers in `src/box/rules.ts`, a Layout line in CLAUDE.md, DESIGN section 6's "As built" | **Done** (this PR) |
 | Rebuild: auto-update off for the Honed apps until task 13 (docs) | #214 | Nathan's Claude | the Update lines in `CLAUDE.md`, `docs/DESIGN.md` and this file | **Done** (this PR) |
 | UI design reference (`docs/design/`): the Tasks and Classes screens, colours, nav bar | #66 | Nathan's Claude | `docs/design/` | **Done** (this PR). The restyle follows in its own issues, in the README's order |
@@ -194,6 +195,15 @@ the "Test and publish" run on `main` to finish, then press Update.
 
 ## Log (newest first)
 
+- **Dec 12 (#210):** Give exam. **Give exam** on a class (and **Exam** on its row) once it has questions; the student
+  picks the topics (all, or any set, by name in course order; at most 40), then takes it with no feedback: an option
+  is chosen and Next, short answers typed. `assembleExam` (`src/box/exam.ts`): every chosen topic gets one question,
+  each further one goes to the topic with the most weight per question so far (weight 1 + 2 × (1 − recall) + (3 −
+  level) ÷ 2; not started counts as recall 0), while it has questions; levels 10/20/70%; 3 a topic within 15-40; the
+  order mixed by the seed. At the end, the same marking and saving as a quiz (`Results.tsx`, moved out of
+  `QuizScreen`), saved as `profile: 'exam'` with the chosen topics, so each topic asked gets one FSRS review. A chosen
+  topic with no questions yet is left out, and the exam says which: writing it as a priority job waits for #204.
+  19 of 19 deliberate breaks caught. Like the quiz, no browser test takes an exam until questions can reach a class.
 - **Dec 12 (#209, step 2):** The first run for the new flow: the tour (Your classes, Its files, Quizzes) opens by
   itself once for someone with no classes, and from Settings' Help (`#/tour`); Getting started on the class list
   (add a class, add its files, take a first quiz) ticks itself from the data and links on. New device keys

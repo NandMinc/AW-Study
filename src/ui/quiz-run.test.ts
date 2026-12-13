@@ -6,7 +6,9 @@ import { adjustQuiz } from '../box/quiz';
 import { openStudyStore, type StudyStore } from '../db/store';
 import { fakePdf, testPages } from '../db/test-helpers';
 import type { Course, PracticeQuestionInput, Topic } from '../types/box';
-import { markShortAnswers, MARK_PER_REQUEST, readiness, saveQuiz, startQuiz, toAnswered, type Given } from './quiz-run';
+import { assembleExam } from '../box/exam';
+import { replay } from '../box/learner';
+import { examSetup, markShortAnswers, MARK_PER_REQUEST, readiness, saveQuiz, startQuiz, toAnswered, type Given } from './quiz-run';
 
 const NOW = new Date('2026-12-12T18:00:00.000Z');
 let counter = 0;
@@ -63,7 +65,7 @@ describe('a class’s quiz', () => {
       { questionId: b!.questionId, right: false },
     ]);
     // Stopped after two: both count, and nothing went to the AI
-    const attempt = await saveQuiz(store, { courseId: course.id, seed: 5, startedAt: NOW.toISOString(), finishedAt: '2026-12-12T18:03:00.000Z' }, given, await markShortAnswers(store, ai, given, start.questions));
+    const attempt = await saveQuiz(store, { courseId: course.id, seed: 5, startedAt: NOW.toISOString(), finishedAt: '2026-12-12T18:03:00.000Z', exam: null }, given, await markShortAnswers(store, ai, given, start.questions));
     expect(attempt).toMatchObject({ profile: 'quiz', seed: 5, asked: 2, right: 1 });
     expect(ai.calls).toEqual([]);
     expect((await store.listAttempts(course.id)).map((x) => x.id)).toEqual([attempt!.id]);
@@ -99,7 +101,7 @@ describe('a class’s quiz', () => {
     expect(marks.get(added[1]!.id)).toMatchObject({ mark: 1, outOf: 2 });
 
     // Saved with their marks; or, when they couldn't be marked, without them (never a made-up mark)
-    const run = { courseId: course.id, seed: 1, startedAt: NOW.toISOString(), finishedAt: NOW.toISOString() };
+    const run = { courseId: course.id, seed: 1, startedAt: NOW.toISOString(), finishedAt: NOW.toISOString(), exam: null };
     const withMarks = await saveQuiz(store, run, given.slice(0, 2), marks);
     expect(withMarks!.answers.map((a) => (a.form === 'short' ? a.mark : -1))).toEqual([0, 1]);
     expect(await saveQuiz(store, run, given.slice(0, 2), null)).toBeNull();
@@ -122,7 +124,27 @@ describe('a class’s quiz', () => {
     const ai = new FakeAiBackend();
     ai.failWith = 'unavailable';
     await expect(markShortAnswers(store, ai, given, new Map([c!, s!].map((q) => [q.id, q])))).rejects.toMatchObject({ code: 'unavailable' });
-    const attempt = await saveQuiz(store, { courseId: course.id, seed: 1, startedAt: NOW.toISOString(), finishedAt: NOW.toISOString() }, given, null);
+    const attempt = await saveQuiz(store, { courseId: course.id, seed: 1, startedAt: NOW.toISOString(), finishedAt: NOW.toISOString(), exam: null }, given, null);
     expect(attempt!.answers.map((a) => a.form)).toEqual(['choice']);
+  });
+
+  it('sets up Give exam: the topics in course order with their question counts, and saves an exam that counts like a quiz', async () => {
+    const { course, fileId } = await classWithFile();
+    expect(await examSetup(store, course.id, NOW)).toMatchObject({ kind: 'preparing' });
+    await store.saveTopicMap(course.id, { mode: 'full', topics: [topic('t2', 1, fileId), topic('t1', 0, fileId), topic('t3', 2, fileId)], retired: [], fileIds: [fileId] });
+    await store.addQuestions(course.id, ['t1', 't2'].flatMap((t) => [1, 2, 3].map((l) => choice(t, l as 1 | 2 | 3, 1, fileId))));
+    const setup = await examSetup(store, course.id, NOW);
+    if (setup.kind !== 'ready') throw new Error(setup.kind);
+    expect(setup.topics.map((t) => [t.topic.id, t.questions])).toEqual([['t1', 3], ['t2', 3], ['t3', 0]]);
+    expect(await examSetup(store, 'nope', NOW)).toEqual({ kind: 'not-found' });
+
+    const exam = assembleExam({ ...setup.input, topicIds: ['t1', 't2', 't3'], seed: 9 });
+    expect(exam.leftOut).toEqual(['t3']);
+    const given: Given[] = exam.plan.items.map((i) => ({ form: 'choice', questionId: i.questionId, chosen: 2, ms: 1000 }));
+    const attempt = await saveQuiz(store, { courseId: course.id, seed: 9, startedAt: NOW.toISOString(), finishedAt: '2026-12-12T18:20:00.000Z', exam: exam.plan.examTopicIds }, given, null);
+    expect(attempt).toMatchObject({ profile: 'exam', examTopicIds: ['t1', 't2', 't3'], asked: 6, score: 1 });
+    // One FSRS review for each topic it asked about; none for the one it couldn't
+    const states = replay((await store.getTopicMap(course.id))!, await store.listAttempts(course.id), new Date('2026-12-13T18:00:00.000Z'));
+    expect(states.map((s) => [s.topicId, s.attempts])).toEqual([['t1', 1], ['t2', 1], ['t3', 0]]);
   });
 });

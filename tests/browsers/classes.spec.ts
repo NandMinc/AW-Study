@@ -54,10 +54,16 @@ test('a class asks for files, takes PDFs, lists them, and says when its quiz is 
   await page.getByRole('link', { name: '← Classes' }).click();
   await expect(classRow(page, 'Biology').getByTestId('class-status')).toContainText('Still being prepared');
   await expect(classRow(page, 'Biology')).toHaveAttribute('data-ready', 'preparing');
+  await expect(classRow(page, 'Biology').getByRole('link', { name: 'Biology: give exam' })).toHaveCount(0);
 
   // The quiz's address before there are questions: says so, with the way to the files
-  await page.goto('/#/class/' + (await currentClassId(page, 'Biology')) + '/quiz');
+  const id = await currentClassId(page, 'Biology');
+  await page.goto(`/#/class/${id}/quiz`);
   await expect(page.getByTestId('quiz-not-ready')).toContainText('still reading');
+  // Give exam too (#210), and the list offers it only once there are questions
+  await page.goto(`/#/class/${id}/exam`);
+  await expect(page.getByTestId('exam-not-ready')).toContainText('still reading');
+  await page.goto(`/#/class/${id}/quiz`);
 
   // Files survive a reload (stored, sealed)
   await page.getByRole('link', { name: 'See its files' }).click();
@@ -86,6 +92,8 @@ test('a class or quiz that doesn’t exist says so, with a way back', async ({ p
   await openUnlocked(page, '/#/class/nope');
   await expect(page.getByRole('heading', { level: 2, name: 'Class not found' })).toBeVisible();
   await page.goto('/#/class/nope/quiz');
+  await expect(page.getByRole('heading', { level: 2, name: 'Class not found' })).toBeVisible();
+  await page.goto('/#/class/nope/exam');
   await expect(page.getByRole('heading', { level: 2, name: 'Class not found' })).toBeVisible();
   await page.getByRole('link', { name: '← Classes' }).click();
   await expect(page.getByRole('heading', { level: 2, name: 'Classes' })).toBeVisible();

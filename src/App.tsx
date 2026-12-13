@@ -8,6 +8,7 @@ import { VaultContext } from './ui/lock-parts';
 import { mainPage, NavBar } from './ui/NavBar';
 import { pageKey, pageMotion, type PageMotion } from './ui/page-motion';
 import { QuizScreen } from './ui/QuizScreen';
+import { ExamScreen } from './ui/ExamScreen';
 import { go, href, useRoute, type Route } from './ui/route';
 import { SettingsScreen } from './ui/SettingsScreen';
 import { SetupScreen } from './ui/SetupScreen';
@@ -111,6 +112,7 @@ function Screen({
       {route.name === 'classes' && <ClassesScreen key={dataVersion} tour={route.tour ?? false} />}
       {route.name === 'class' && <ClassScreen key={`${route.courseId}:${dataVersion}`} courseId={route.courseId} />}
       {route.name === 'quiz' && <QuizScreen key={route.courseId} courseId={route.courseId} />}
+      {route.name === 'exam' && <ExamScreen key={route.courseId} courseId={route.courseId} />}
       {route.name === 'settings' && <SettingsScreen onLock={onLock} onReplaced={onReplaced} />}
       {route.name === 'not-found' && (
         <section>
