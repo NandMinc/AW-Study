@@ -1,8 +1,12 @@
 // A class (#/class/<id>, #209): its files, adding more at any time (one or many PDFs, read and sorted on the device),
 // and the way to its quiz. While its files are still being prepared, a quiet line says so. Deleting a class, or one
 // of its files, asks first.
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import { afterUpload } from '../ai/after';
+import { signInUrl } from '../ai/http';
 import type { ClassFile } from '../types/box';
+import { useAi } from './ai-context';
+import { startWork, useWork } from './ai-work';
 import { ConfirmDialog } from './ConfirmDialog';
 import { readiness } from './quiz-run';
 import { go, href } from './route';
@@ -10,14 +14,21 @@ import { useStore } from './store-context';
 import { readUpload, UploadProblem } from './upload';
 import { messageOf, useLoad } from './useLoad';
 
-export function ClassScreen({ courseId }: { courseId: string }) {
+export function ClassScreen({ courseId, dataVersion = 0 }: { courseId: string; dataVersion?: number }) {
   const store = useStore();
+  const ai = useAi();
+  const work = useWork(courseId);
   const { data, error, reload } = useLoad(async () => {
     const course = await store.getCourse(courseId);
     if (!course) return null;
     const [files, ready] = await Promise.all([store.listFiles(courseId), readiness(store, courseId)]);
     return { course, files, ready };
   }, [store, courseId]);
+  // Loaded again when AI work settles or another device's changes arrive, keeping what this screen is saying
+  const firstVersion = useRef(dataVersion);
+  useEffect(() => {
+    if (dataVersion !== firstVersion.current) void reload();
+  }, [dataVersion, reload]);
   const [adding, setAdding] = useState<string | null>(null);
   const [problems, setProblems] = useState<string[]>([]);
   const [deleting, setDeleting] = useState<{ kind: 'class' } | { kind: 'file'; file: ClassFile } | null>(null);
@@ -47,11 +58,14 @@ export function ClassScreen({ courseId }: { courseId: string }) {
         found.push(err instanceof UploadProblem ? err.message : `“${file.name}” couldn’t be added: ${messageOf(err)}`);
       }
     }
-    // The topic map is made from the new files here once #222 lands (mapClass after addFile)
     setAdding(null);
+    if (found.length < picked.length) mapAgain();
     setProblems(found);
     await reload();
   };
+
+  // The class mapped again from its files, then the practice sets its topics need: in the background (src/ai/after.ts)
+  const mapAgain = () => void startWork(courseId, 'upload', () => afterUpload(store, ai, courseId));
 
   const confirmDelete = async () => {
     const what = deleting!;
@@ -63,6 +77,7 @@ export function ClassScreen({ courseId }: { courseId: string }) {
         return;
       }
       await store.deleteFile(what.file.id);
+      mapAgain();
       await reload();
     } catch (err) {
       setProblems([messageOf(err)]);
@@ -86,9 +101,38 @@ export function ClassScreen({ courseId }: { courseId: string }) {
             Give exam
           </a>
         </div>
-      ) : ready === 'preparing' ? (
+      ) : null}
+      {work?.problem ? (
+        <div className="stack">
+          <p className="error" role="alert" data-testid="work-problem">
+            Claude couldn’t {work.kind === 'upload' ? 'read this class’s files' : 'write its next questions'}: {work.problem.message}
+          </p>
+          {work.problem.signIn && (
+            <p className="muted">
+              <a href={signInUrl()} target="_blank" rel="noopener">
+                Sign in for AI
+              </a>{' '}
+              (opens a new tab: sign in, close it, then press Try again).
+            </p>
+          )}
+          <p>
+            <button type="button" onClick={mapAgain}>
+              Try again
+            </button>
+          </p>
+        </div>
+      ) : ready === 'ready' ? null : ready === 'preparing' ? (
         <p className="muted" role="status" data-testid="preparing">
           Claude is still reading your files. Your first quiz will be ready soon.
+          {!work?.running && (
+            <>
+              {' '}
+              {/* Work started before the app was last closed doesn't carry on by itself without an account */}
+              <button type="button" className="link" onClick={mapAgain}>
+                Not moving? Start it again
+              </button>
+            </>
+          )}
         </p>
       ) : (
         <p className="muted" data-testid="no-files">

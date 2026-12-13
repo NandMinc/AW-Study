@@ -16,6 +16,8 @@ const ticks = (page: Page) => checklist(page).getByRole('img', { name: 'Done' })
 
 test('a new user: the tour, then Getting started, each step leading on and ticking itself', async ({ page }) => {
   const problems = await watchProblems(page);
+  // Adding the file starts the class's AI work (src/ui/ai-work.ts): answered here with nothing usable, so none is spent
+  await page.route('**/ai/**', (route) => route.fulfill({ status: 200, contentType: 'application/json', body: '{}' }));
   await openUnlocked(page);
 
   // The tour opens by itself after setup: three cards, Next and Back
