@@ -107,3 +107,19 @@ export const END_EARLY_SCORE = 0.9;
 /** Growing: at the last planned question, a score below EXTEND_BELOW adds EXTEND_BY questions (up to QUIZ_MAX). */
 export const EXTEND_BELOW = 0.6;
 export const EXTEND_BY = 3;
+
+// --- Give exam (DESIGN section 7; #210) ---
+
+/** Questions an exam aims for per chosen topic, before EXAM_MIN and EXAM_MAX. At most EXAM_MAX topics can be chosen. */
+export const EXAM_PER_TOPIC = 3;
+
+/** An exam's levels, whatever each topic's stage: mostly exam-style. Level 1, 2 and 3. */
+export const EXAM_LEVEL_SHARES: [number, number, number] = [0.1, 0.2, 0.7];
+
+/**
+ * How an exam shares its questions out: every chosen topic gets one, the rest go by weight, 1 + EXAM_RECALL_WEIGHT ×
+ * (1 − recall) + EXAM_LEVEL_WEIGHT × (3 − level) ÷ 2, so the topics known least get the most. A topic not started yet
+ * counts as recall 0.
+ */
+export const EXAM_RECALL_WEIGHT = 2;
+export const EXAM_LEVEL_WEIGHT = 1;

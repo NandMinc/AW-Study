@@ -5,7 +5,8 @@
 import type { AiBackend, Grade, SlideText } from '../ai/backend';
 import { replay } from '../box/learner';
 import { assembleQuiz, questionPool, seeded, type Answered, type Assembly, type QuizInput } from '../box/quiz';
-import type { Attempt, AttemptInput, BoxStore, Course, OptionIndex, PracticeQuestion } from '../types/box';
+import type { ExamInput } from '../box/exam';
+import type { Attempt, AttemptInput, BoxStore, Course, OptionIndex, PracticeQuestion, Topic } from '../types/box';
 
 /** Where a class stands for a quiz: nothing uploaded, still being prepared (no questions to ask yet), or ready. */
 export type ClassReadiness = 'no-files' | 'preparing' | 'ready';
@@ -40,6 +41,24 @@ export async function startQuiz(store: BoxStore, courseId: string, now: Date, ti
   const assembly = assembleQuiz(input);
   if (assembly.plan.items.length === 0) return { kind: 'preparing', course };
   return { kind: 'ready', course, input, assembly, questions: new Map(questions.map((q) => [q.id, q])) };
+}
+
+export type ExamSetup =
+  | { kind: 'not-found' }
+  | { kind: 'no-files' | 'preparing'; course: Course }
+  | { kind: 'ready'; course: Course; input: Omit<ExamInput, 'topicIds' | 'seed'>; topics: { topic: Topic; questions: number }[]; questions: Map<string, PracticeQuestion> };
+
+/** What Give exam can cover: the class's topics in course order, each with how many questions it has to ask. */
+export async function examSetup(store: BoxStore, courseId: string, now: Date): Promise<ExamSetup> {
+  const course = await store.getCourse(courseId);
+  if (!course) return { kind: 'not-found' };
+  const [files, map, questions, attempts] = await Promise.all([store.listFiles(courseId), store.getTopicMap(courseId), store.listQuestions(courseId), store.listAttempts(courseId)]);
+  if (files.length === 0) return { kind: 'no-files', course };
+  if (!map) return { kind: 'preparing', course };
+  const pool = questionPool(map, questions, attempts, seeded(0));
+  if (pool.size === 0) return { kind: 'preparing', course };
+  const topics = [...map.topics].sort((a, b) => a.position - b.position).map((topic) => ({ topic, questions: pool.get(topic.id)?.length ?? 0 }));
+  return { kind: 'ready', course, input: { courseId, map, states: replay(map, attempts, now), questions, attempts }, topics, questions: new Map(questions.map((q) => [q.id, q])) };
 }
 
 /** The answers so far, as assembly reads them: a choice right or wrong, a short answer not marked yet. */
@@ -91,12 +110,21 @@ export async function markShortAnswers(store: BoxStore, ai: AiBackend, given: Gi
 }
 
 /**
- * Saves the quiz as an attempt. `marks` null saves it without its short answers (they couldn't be marked: never a
+ * Saves the quiz or exam as an attempt. `marks` null saves it without its short answers (they couldn't be marked: never a
  * made-up mark); a quiz with nothing left to save returns null.
  */
+/** What an attempt is saved with: an exam names the topics chosen for it, a quiz has `exam: null`. */
+export interface SaveRun {
+  courseId: string;
+  seed: number;
+  startedAt: string;
+  finishedAt: string;
+  exam: string[] | null;
+}
+
 export async function saveQuiz(
   store: BoxStore,
-  run: { courseId: string; seed: number; startedAt: string; finishedAt: string },
+  run: SaveRun,
   given: Given[],
   marks: Map<string, Grade> | null,
 ): Promise<Attempt | null> {
@@ -106,5 +134,5 @@ export async function saveQuiz(
     return m ? [{ form: 'short' as const, questionId: g.questionId, typed: g.typed, mark: m.mark, feedback: m.feedback, ms: g.ms }] : [];
   });
   if (answers.length === 0) return null;
-  return store.recordAttempt({ courseId: run.courseId, profile: 'quiz', examTopicIds: null, seed: run.seed, startedAt: run.startedAt, finishedAt: run.finishedAt, answers });
+  return store.recordAttempt({ courseId: run.courseId, profile: run.exam ? 'exam' : 'quiz', examTopicIds: run.exam, seed: run.seed, startedAt: run.startedAt, finishedAt: run.finishedAt, answers });
 }

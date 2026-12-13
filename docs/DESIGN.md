@@ -255,6 +255,12 @@ Rebuilt from scratch on the learner model: one button, no dates or scheduling th
 - **Length:** longer than a quiz, chosen by the box within its own bounds (open question: exam length).
 - **Counts like a quiz:** each chosen topic gets one FSRS review from its exam answers; the attempt records that it was
   an exam. The same assembly code runs it with an exam profile, so it's deterministic and explains its picks too.
+- **As built (#210):** `src/box/exam.ts`. Every chosen topic gets one question; each further question goes to the topic
+  with the most weight per question it already has, weight 1 + 2 × (1 − recall) + (3 − level) ÷ 2 (a topic not started
+  counts as recall 0), while it has questions left. It aims for 3 a topic within 15-40, so at most 40 topics can be
+  chosen. Levels 1, 2, 3 in 10/20/70%, the nearest standing in; short answers come up as often as the topic's level-3
+  questions are short. A chosen topic with no questions yet is left out and named at the start; writing it first as a
+  priority job comes with practice sets (#204).
 
 ### 8. Ask Claude about this question (AI)
 

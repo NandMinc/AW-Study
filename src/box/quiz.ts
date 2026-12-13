@@ -270,7 +270,7 @@ function weakTopics(input: QuizInput): Set<string> {
 }
 
 /** The first question at `level` not yet used; failing that, the nearest level (the lower first). */
-function pick(list: PracticeQuestion[], level: Level, used: Set<string>): PracticeQuestion | null {
+export function pick(list: PracticeQuestion[], level: Level, used: Set<string>): PracticeQuestion | null {
   for (const l of [level, level - 1, level + 1, level - 2, level + 2]) {
     const q = list.find((x) => x.level === l && !used.has(x.id));
     if (q) return q;

@@ -80,9 +80,16 @@ function ClassRow({ course, ready }: { course: Course; ready: ClassReadiness }) 
           {STATUS[ready]}
         </span>
       </a>
-      <a className="button" href={href({ name: 'class', courseId: course.id })} aria-label={`${course.name}: files`}>
-        Files
-      </a>
+      <div className="row">
+        {ready === 'ready' && (
+          <a className="button" href={href({ name: 'exam', courseId: course.id })} aria-label={`${course.name}: give exam`}>
+            Exam
+          </a>
+        )}
+        <a className="button" href={href({ name: 'class', courseId: course.id })} aria-label={`${course.name}: files`}>
+          Files
+        </a>
+      </div>
     </li>
   );
 }

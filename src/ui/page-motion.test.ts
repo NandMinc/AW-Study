@@ -19,6 +19,7 @@ describe('pageMotion', () => {
     expect(pageMotion(classes, quiz)).toBe('forward');
     expect(pageMotion(cls, quiz)).toBe('forward');
     expect(pageMotion(quiz, cls)).toBe('back');
+    expect(pageMotion(cls, { name: 'exam', courseId: 'c1' })).toBe('forward');
     expect(pageMotion(quiz, classes)).toBe('back');
     expect(pageMotion(cls, settings)).toBe('fade');
     // Another class is another screen

@@ -78,9 +78,14 @@ export function ClassScreen({ courseId }: { courseId: string }) {
         {course.name}
       </h2>
       {ready === 'ready' ? (
-        <a className="button primary start" href={href({ name: 'quiz', courseId })}>
-          Start a quiz
-        </a>
+        <div className="row">
+          <a className="button primary start" href={href({ name: 'quiz', courseId })}>
+            Start a quiz
+          </a>
+          <a className="button" href={href({ name: 'exam', courseId })}>
+            Give exam
+          </a>
+        </div>
       ) : ready === 'preparing' ? (
         <p className="muted" role="status" data-testid="preparing">
           Claude is still reading your files. Your first quiz will be ready soon.
