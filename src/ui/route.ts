@@ -1,4 +1,5 @@
-// Which screen to show, from the URL's hash: #/ (the class list, the home page), #/settings, a class's files
+// Which screen to show, from the URL's hash: #/ (the class list, the home page; #/tour opens the first-run tour on
+// it, from Settings), #/settings, a class's files
 // (#/class/<id>) and its quiz (#/class/<id>/quiz, #209). The prototype's other addresses (removed in #202) show
 // "Page not found" with a way back.
 // The hash keeps everything on one page (the service worker serves it offline) while the back button and reloads
@@ -6,7 +7,7 @@
 import { useEffect, useState } from 'react';
 
 export type Route =
-  | { name: 'classes' }
+  | { name: 'classes'; tour?: boolean }
   | { name: 'settings' }
   | { name: 'class'; courseId: string }
   | { name: 'quiz'; courseId: string }
@@ -17,6 +18,7 @@ const ID = '([A-Za-z0-9_-]+)';
 const PATTERNS: [RegExp, (m: RegExpExecArray) => Route][] = [
   [/^#?\/?$/, () => ({ name: 'classes' })],
   [/^#\/classes$/, () => ({ name: 'classes' })],
+  [/^#\/tour$/, () => ({ name: 'classes', tour: true })],
   [/^#\/settings$/, () => ({ name: 'settings' })],
   [new RegExp(`^#/class/${ID}$`), (m) => ({ name: 'class', courseId: m[1]! })],
   [new RegExp(`^#/class/${ID}/quiz$`), (m) => ({ name: 'quiz', courseId: m[1]! })],
@@ -33,7 +35,7 @@ export function parseRoute(hash: string): Route {
 export function href(route: Exclude<Route, { name: 'not-found' }>): string {
   switch (route.name) {
     case 'classes':
-      return '#/';
+      return route.tour ? '#/tour' : '#/';
     case 'settings':
       return '#/settings';
     case 'class':

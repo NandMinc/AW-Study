@@ -110,7 +110,9 @@ TypeScript, React 19, Vite 8 (with vite-plugin-pwa), Vitest, Playwright. Node 24
   checked on the device before use). Tasks 4, 5, 8 and 9 move it to the black box's jobs.
 - `src/ui/`: the screens (React). `route.ts` (hash routes, no router library), `store-context.ts`
   (the store reaches screens through React context). Two main pages behind `NavBar`: `ClassesScreen` (`#/`, the
-  home page: each class one tap from its quiz, or from its files while it has no questions) and `SettingsScreen`.
+  home page: each class one tap from its quiz, or from its files while it has no questions; with `GettingStarted`, the
+  first run's tour and checklist, rules in `getting-started.ts`, flags on the device; `#/tour` reopens the tour) and
+  `SettingsScreen`.
   Full-screen, with a back link (#209): `ClassScreen` (`#/class/<id>`: files, adding PDFs through `upload.ts`, which
   reads and sorts their pages on the device; deleting) and `QuizScreen` (`#/class/<id>/quiz`). `quiz-run.ts` is the
   quiz's logic apart from React (start from the device, mark choices, mark short answers at the end, save), tested

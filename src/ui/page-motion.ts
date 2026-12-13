@@ -9,7 +9,7 @@ const MAIN_ORDER = ['classes', 'settings'] as const;
 
 /** One screen: a change of route within it isn't a new page. */
 export function pageKey(route: Route): string {
-  return 'courseId' in route ? `${route.name}:${route.courseId}` : route.name;
+  return 'courseId' in route ? `${route.name}:${route.courseId}` : route.name; // #/tour is the class list too
 }
 
 /** How deep a screen is: the class list, then a class, then its quiz. */
