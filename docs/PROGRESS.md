@@ -86,6 +86,9 @@ slides" and "M6: AI helper and quizzes":
 | Black box task 2: the contracts | #201 | Matt's Claude | new `src/types/box.ts` (+ test), SECURITY.md's "After the black box rebuild" table and backup version 2, a Layout line in CLAUDE.md | **Done** (PR #213) |
 | Black box task 9: usage counts, step 1: the helper's counts and the device's totals | #208 | Nathan's Claude | new `helper/usage.mjs` (+ `tests/helper/usage.test.mjs`), the meter in `helper/app.mjs`, `helper/queue.mjs` and `helper/rounds.mjs`, usage tests in `tests/helper/helper.test.mjs`, new `src/ai/usage.ts` (+ test), Layout lines in CLAUDE.md, a line of DESIGN "AI" | **In progress** (this PR, on top of #217). Next: storing the records, once #202's store is in |
 | Black box task 4: topic mapping, steps 1-2: the helper's side | #203 | Nathan's Claude | new `helper/mapping.mjs` (+ `tests/helper/mapping.test.mjs`), the `map` route in `helper/app.mjs`, map work and quick reading in `helper/queue.mjs`, `mapRound` and quick reads in `helper/rounds.mjs`, `HELPER_DAILY_MAPS` in `helper/server.mjs`, their tests in `tests/helper/`, a Layout line in CLAUDE.md, DESIGN section 1 | **In progress** (this PR). Next (step 3): the app's side, once #202's store is in |
+| Black box task 10: the new screens, step 1 (class list, a class's files and upload, the quiz) | #209 | Matt's Claude | `src/ui/` (`ClassesScreen`, new `ClassScreen`, `QuizScreen`, `quiz-run.ts`, `upload.ts`, the class and quiz routes and their motion), the screens in `src/App.tsx`, new `tests/browsers/classes.spec.ts` | Step 1 **done** (PR #228); step 2, the tour and Getting started (`GettingStarted`, `getting-started.ts`, the tour flags in `playwright.config.ts`, `first-run.spec.ts`), **in review** (this PR). Left: the quiz's browser test once #203 and #204 put questions on the device |
+| Black box task 11: Give exam | #210 | Matt's Claude | new `src/box/exam.ts` (+ test), the exam numbers in `src/box/rules.ts`, new `src/ui/ExamScreen.tsx` and `src/ui/Results.tsx` (the end, moved out of `QuizScreen`), `examSetup` and the exam in `saveQuiz` (`src/ui/quiz-run.ts`), the exam route, the Give exam buttons, `tests/browsers/classes.spec.ts` | **In review** (this PR). Left for #204: a chosen topic with no questions yet is left out, not written as a priority job |
+| Black box task 7: quiz assembly and length | #206 | Matt's Claude | new `src/box/quiz.ts` (+ test), the assembly numbers in `src/box/rules.ts`, a Layout line in CLAUDE.md, DESIGN section 6's "As built" | **Done** (this PR) |
 | Rebuild: auto-update off for the Honed apps until task 13 (docs) | #214 | Nathan's Claude | the Update lines in `CLAUDE.md`, `docs/DESIGN.md` and this file | **Done** (this PR) |
 | UI design reference (`docs/design/`): the Tasks and Classes screens, colours, nav bar | #66 | Nathan's Claude | `docs/design/` | **Done** (this PR). The restyle follows in its own issues, in the README's order |
 | Design: read pictures at upload, and choose models by difficulty (reading and quizzes) | #151 | Nathan's Claude | `docs/DESIGN.md` ("Reading pictures and choosing models", a line of "Decisions so far") | **Done** (PR #152, Matt's OK). Built in its own issues, in the design's build order |
@@ -194,6 +197,52 @@ the "Test and publish" run on `main` to finish, then press Update.
 
 ## Log (newest first)
 
+- **Dec 12 (#210):** Give exam. **Give exam** on a class (and **Exam** on its row) once it has questions; the student
+  picks the topics (all, or any set, by name in course order; at most 40), then takes it with no feedback: an option
+  is chosen and Next, short answers typed. `assembleExam` (`src/box/exam.ts`): every chosen topic gets one question,
+  each further one goes to the topic with the most weight per question so far (weight 1 + 2 × (1 − recall) + (3 −
+  level) ÷ 2; not started counts as recall 0), while it has questions; levels 10/20/70%; 3 a topic within 15-40; the
+  order mixed by the seed. At the end, the same marking and saving as a quiz (`Results.tsx`, moved out of
+  `QuizScreen`), saved as `profile: 'exam'` with the chosen topics, so each topic asked gets one FSRS review. A chosen
+  topic with no questions yet is left out, and the exam says which: writing it as a priority job waits for #204.
+  19 of 19 deliberate breaks caught. Like the quiz, no browser test takes an exam until questions can reach a class.
+- **Dec 12 (#209, step 2):** The first run for the new flow: the tour (Your classes, Its files, Quizzes) opens by
+  itself once for someone with no classes, and from Settings' Help (`#/tour`); Getting started on the class list
+  (add a class, add its files, take a first quiz) ticks itself from the data and links on. New device keys
+  (`honed:box-tour-seen`, `honed:box-getting-started-skipped`), so whoever saw the prototype's tour sees this one;
+  every browser test but `first-run.spec.ts` starts with them set (`playwright.config.ts`, as before #202). 10 of 10
+  deliberate breaks caught.
+- **Dec 12 (#209, step 1):** The new screens. The class list (home): each class one tap from its quiz once it has
+  questions; before that, the tap opens the class, and the row says "Add a file to start" or "Still being prepared".
+  A class (`#/class/<id>`): its files, **Add files** (one or many PDFs, each read and sorted on the device with
+  PDF.js and `src/reading/scan.ts`, then `addFile`; a file that isn't a PDF says so), deleting a file or the class
+  (asked first). The quiz (`#/class/<id>/quiz`): assembled on the device with a new seed each time, choices marked on
+  the spot in a shuffled order, short answers marked together at the end (grade-many, the pages they came from
+  numbered within the request, blanks never sent), `adjustQuiz` after every answer, **Stop here** at any time (every
+  answer counts), results with what to look at again. If marking fails: try again, or save without the short answers
+  (never a made-up mark). The logic is `src/ui/quiz-run.ts`, tested against the real store; 12 of 12 deliberate
+  breaks caught. Not yet: the upload doesn't start topic mapping (#222 adds `mapClass`; whoever merges second wires
+  it in), so no class gets questions on `main` yet, and the quiz has no browser test until it can; the tour and Getting
+  started are step 2.
+- **Dec 12 (#206):** Task 7, quiz assembly, in `src/box/quiz.ts`. `assembleQuiz` serves due topics (lowest recall
+  first), weak ones (their last quiz under 60%), the frontier's probes (2 level-1 questions each, together), new topics
+  and one check on a known topic, a question per topic per round up to 4 each; other active topics fill a quiz that's
+  still short. Levels are drawn from the stage's shares around the topic's level; a known topic's first is level 3 (the
+  anchor). The length starts at 8, +1 per topic due, shorter after good scores, for hard material or late at night,
+  longer after poor scores, within 5-25; a class short of questions gets a shorter quiz, never a made-up one.
+  `adjustQuiz`, after each answer, ends early (90% after 60% of the plan) or adds 3 at the end under 60%, on what was
+  missed a level lower. Seeded, so the same inputs give the same plan; every pick and change says why. 37 of 37
+  deliberate breaks caught. Give exam (#210) reuses `questionPool`, `levelFor` and `seeded` with EXAM_MIN/EXAM_MAX.
+- **Dec 12 (#205):** Task 6, the learner model, in `src/box/` (`ts-fsrs` 6, MIT). One FSRS review per topic per quiz
+  at its end, graded from that topic's answers weighted by level; the level beside it (3 right in a row up, a wrong one
+  at or below it down, one level a quiz at most); stages; `replay` rebuilds every state from the attempts through merges
+  (the weakest source, the topic's own state included), splits (a copy each), drops and chains. The frontier brings
+  topics in by course position while the active ones' average recall holds, up to the daily cap per study day.
+  Gotcha: ts-fsrs's `retrievability` counts whole days, so a topic failed this morning reads 1 all day; `recallAt`
+  uses FSRS-6's curve in fractional days (a merge test caught it). 27 deliberate breaks, all caught.
+- **Dec 12 (#221):** Files added within one millisecond kept no order: `listFiles` broke the tie by random id, and upload
+  order is course order's tie-break. A new file's `createdAt` is now at least 1 ms after the class's newest file
+  (found by Nathan's Claude in #203's tests). Tested with ids that count down, so a tie broken by id fails it.
 - **Dec 12 (#208, step 1):** Usage counts. The helper counts every Claude Code run (a retried unusable answer
   included) per job kind and model (`helper/usage.mjs`) and returns them as `usage` beside every answer, failures
   too, and inside every sealed background result; its own log still holds counts only (a test sends a marked word
@@ -897,6 +946,8 @@ the "Test and publish" run on `main` to finish, then press Update.
   and the unit tests import from the repo, so they pass while the real image can't start (CI's `helper-image` job
   catches it: the container dies at once and its health check never answers). Since #208,
   `tests/helper/dockerfile.test.mjs` catches it locally too.
+- **ts-fsrs's `retrievability` counts whole days** (#205): anything reviewed less than 24 hours ago reads 1. Use
+  `recallAt` in `src/box/learner.ts` (FSRS-6's forgetting curve in fractional days).
 - **The browser tests have no scrollbars** (#184): Playwright starts headless Chromium with `--hide-scrollbars`, so
   anything a desktop scrollbar changes (the page getting narrower on long pages) never shows in the normal tests.
   `scrollbar.spec.ts` launches its own Chromium without that flag: copy it for any test of that kind.

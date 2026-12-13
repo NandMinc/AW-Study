@@ -1,5 +1,5 @@
-// Shared steps for browser tests that work with classes, through the real screens. Until the black box's screens
-// (#209), the home page is the stand-in class list (#202): a name per class, add and delete.
+// Shared steps for browser tests that work with classes, through the real screens: the class list is the home page
+// (#209), each class a row with its name, its status and a Files link.
 import { expect, type Page } from './fixtures';
 
 /** Console errors, page errors and Content-Security-Policy violations, collected from the start. */
