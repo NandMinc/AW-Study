@@ -3,10 +3,13 @@
 // can try again or save without the short answers (never a made-up mark). `useFinish` does the work; `Results`
 // shows it.
 import { useEffect, useRef, useState } from 'react';
+import { afterQuiz } from '../ai/after';
 import { AiError, type Grade } from '../ai/backend';
 import { signInUrl } from '../ai/http';
 import type { Attempt, Course, PracticeQuestion } from '../types/box';
 import { useAi } from './ai-context';
+import { startWork } from './ai-work';
+import { AskClaude } from './AskClaude';
 import { MathText } from './MathText';
 import { markShortAnswers, saveQuiz, type Given, type SaveRun } from './quiz-run';
 import { href } from './route';
@@ -42,8 +45,10 @@ export function useFinish(questions: Map<string, PracticeQuestion>, run: Omit<Sa
     try {
       setSaved(await saveQuiz(store, { ...run, finishedAt }, all, marks));
     } catch (err) {
-      setProblem(messageOf(err));
+      return setProblem(messageOf(err));
     }
+    // Refills, and the next topics' first sets as the frontier moves: in the background (src/ai/after.ts)
+    void startWork(run.courseId, run.exam ? 'exam' : 'quiz', () => afterQuiz(store, ai, run.courseId));
   };
 
   const finish = async (all: Given[], at = finished ?? new Date().toISOString()) => {
@@ -163,6 +168,7 @@ export function Results({ start, given, finishing }: { start: { course: Course; 
                       {m.mark} of {m.outOf}: {m.feedback}
                     </span>
                     {m.mark < m.outOf && <span className="muted small">A full answer says: {q.points.join('; ')}.</span>}
+                    <AskClaude question={q} given={{ form: 'short', typed: g.typed, mark: m.mark, outOf: m.outOf, feedback: m.feedback }} />
                   </div>
                 </li>
               );
@@ -185,6 +191,7 @@ export function Results({ start, given, finishing }: { start: { course: Course; 
                     <span className="small">
                       Answer: <MathText text={q.options[q.answer]} />
                     </span>
+                    <AskClaude question={q} given={{ form: 'choice', chosen: g.chosen }} />
                   </div>
                 </li>
               );

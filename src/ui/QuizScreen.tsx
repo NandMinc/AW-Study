@@ -6,6 +6,7 @@ import { useRef, useState, type ReactNode } from 'react';
 import { adjustQuiz, seeded } from '../box/quiz';
 import { deviceTimeZone } from '../lib/studyDay';
 import type { OptionIndex, PlanChange, PracticeQuestion, QuizPlan } from '../types/box';
+import { AskClaude } from './AskClaude';
 import { MathText } from './MathText';
 import { startQuiz, toAnswered, type Given, type QuizStart } from './quiz-run';
 import { Results, useFinish } from './Results';
@@ -192,33 +193,35 @@ function ChoiceQuestion({
         })}
       </div>
       {chosen !== null && (
-        <div className="stack feedback" role="status" data-testid="quiz-feedback">
-          <p className={right ? 'verdict right' : 'verdict wrong'}>
-            {right ? (
-              'Right.'
-            ) : (
-              <>
-                Not quite. The answer is {LETTERS[order.indexOf(question.answer)]}: <MathText text={question.options[question.answer]} />.
-              </>
+        <>
+          <div className="stack feedback" role="status" data-testid="quiz-feedback">
+            <p className={right ? 'verdict right' : 'verdict wrong'}>
+              {right ? (
+                'Right.'
+              ) : (
+                <>
+                  Not quite. The answer is {LETTERS[order.indexOf(question.answer)]}: <MathText text={question.options[question.answer]} />.
+                </>
+              )}
+            </p>
+            {question.explanation && (
+              <p>
+                <MathText text={question.explanation} />
+              </p>
             )}
-          </p>
-          {question.explanation && (
-            <p>
-              <MathText text={question.explanation} />
-            </p>
-          )}
-          {change && (
-            <p className="muted small" data-testid="quiz-change">
-              {change.change === 'ended' ? 'You’re doing well, so this quiz ends here.' : `${change.by} more question${change.by === 1 ? '' : 's'} on what you missed.`}
-            </p>
-          )}
-          {/* Ask Claude about this question (#207) goes here once it's in */}
+            {change && (
+              <p className="muted small" data-testid="quiz-change">
+                {change.change === 'ended' ? 'You’re doing well, so this quiz ends here.' : `${change.by} more question${change.by === 1 ? '' : 's'} on what you missed.`}
+              </p>
+            )}
+          </div>
+          <AskClaude key={question.id} question={question} given={{ form: 'choice', chosen }} />
           <div className="row">
             <button type="button" className="primary" onClick={onNext} autoFocus>
               {last ? 'See your score' : 'Next question'}
             </button>
           </div>
-        </div>
+        </>
       )}
     </div>
   );

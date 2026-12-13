@@ -252,6 +252,13 @@ batches, the daily page limit, results sealed to the account); what changes is w
   line are needed soonest, the rest can wait for a cheaper batch.
 - Background work needs an account (results come back through the server). Without one, jobs run straight away while
   the app is open, as before.
+- **As built (#209, step 3):** the screens call `src/ai/after.ts` through `src/ui/ai-work.ts`, which runs the work one
+  piece at a time in the background (no screen waits) and keeps each class's latest state: adding files or deleting one
+  maps the class and writes the sets it needs; saving a quiz or exam writes refills and the next first sets; Give exam's
+  **Write questions for the topics without any** asks for those first. When the work settles the screens load again
+  (without remounting, so what they're saying stays). A failure shows on the class with **Try again** (and Sign in for
+  AI when that's why); a class left preparing with nothing running (the app was closed mid-work, without an account)
+  offers **Start it again**. Nothing starts on opening a screen.
 
 ### 6. Quiz assembly (device)
 
@@ -295,8 +302,9 @@ Rebuilt from scratch on the learner model: one button, no dates or scheduling th
   with the most weight per question it already has, weight 1 + 2 × (1 − recall) + (3 − level) ÷ 2 (a topic not started
   counts as recall 0), while it has questions left. It aims for 3 a topic within 15-40, so at most 40 topics can be
   chosen. Levels 1, 2, 3 in 10/20/70%, the nearest standing in; short answers come up as often as the topic's level-3
-  questions are short. A chosen topic with no questions yet is left out and named at the start; writing it first as a
-  priority job comes with practice sets (#204).
+  questions are short. A topic with no questions yet can't be ticked; the picker's **Write questions for the topics
+  without any** writes them first (`forExam`, #209 step 3) and the picker fills in when they're back. The student can
+  start without them meanwhile.
 
 ### 8. Ask Claude about this question (AI)
 
@@ -309,7 +317,8 @@ helper with the per-person limits, like every AI job.
 - **It never changes the learner model.** Transcripts are dropped when the quiz closes (open question: saving chats).
 - **Built (#207):** the helper's `chat` job (`helper/chat.mjs`, Sonnet) takes exactly those fields and refuses any other,
   so nothing else from the device can ride along; the device's side is `src/ai/ask.ts` and the chat `src/ui/AskClaude.tsx`
-  (placed in the quiz by task 10). At most 10 source pages (40,000 characters of text) and 20 turns (10 questions from
+  (placed by #209: under a multiple-choice answer's feedback, and on the results under each short answer's mark and each
+  choice to look at again). At most 10 source pages (40,000 characters of text) and 20 turns (10 questions from
   the student); a question whose files were all deleted is still talked about, with no pages. Each turn counts as one
   request against the daily limit and keeps a usage record (kind `ask`). It replaces the prototype's `explain` and `ask`
   jobs, which are gone from the helper and `AiBackend`.

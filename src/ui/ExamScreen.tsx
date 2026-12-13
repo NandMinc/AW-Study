@@ -2,10 +2,14 @@
 // the class's topics, or any set, by name in course order), then takes it: built on the device (src/box/exam.ts),
 // weighted to the topics they know least, mostly exam-style, with no feedback until the end. Short answers are
 // marked then, as in a quiz, and the exam counts like one: one FSRS review for each topic it asked about.
-import { useMemo, useRef, useState, type FormEvent } from 'react';
+import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
+import { forExam } from '../ai/after';
+import { signInUrl } from '../ai/http';
 import { assembleExam } from '../box/exam';
 import { EXAM_MAX } from '../box/rules';
 import type { OptionIndex, PracticeQuestion } from '../types/box';
+import { useAi } from './ai-context';
+import { startWork, useWork } from './ai-work';
 import { MathText } from './MathText';
 import { LETTERS, shuffled } from './QuizScreen';
 import { examSetup, type ExamSetup, type Given } from './quiz-run';
@@ -16,11 +20,18 @@ import { useLoad } from './useLoad';
 
 type Ready = Extract<ExamSetup, { kind: 'ready' }>;
 
-export function ExamScreen({ courseId }: { courseId: string }) {
+export function ExamScreen({ courseId, dataVersion = 0 }: { courseId: string; dataVersion?: number }) {
   const store = useStore();
   const [now] = useState(() => new Date());
-  const { data, error } = useLoad(() => examSetup(store, courseId, now), [store, courseId, now]);
+  const { data, error, reload } = useLoad(() => examSetup(store, courseId, now), [store, courseId, now]);
   const [chosen, setChosen] = useState<string[] | null>(null);
+  // Questions written for topics that had none (the picker's button) show up once the work settles or is filed from
+  // the helper's queue (App bumps dataVersion); never once the exam has started, which keeps the questions it began with
+  const picking = chosen === null;
+  const firstVersion = useRef(dataVersion);
+  useEffect(() => {
+    if (picking && dataVersion !== firstVersion.current) void reload();
+  }, [picking, dataVersion, reload]);
 
   if (error) return <p className="error">{error}</p>;
   if (data === undefined) return <p className="muted">Loading…</p>;
@@ -52,7 +63,7 @@ export function ExamScreen({ courseId }: { courseId: string }) {
       ) : chosen ? (
         <Exam setup={data} topicIds={chosen} startedAt={now.toISOString()} />
       ) : (
-        <Picker setup={data} onStart={setChosen} />
+        <Picker key={data.topics.map((t) => t.questions).join()} setup={data} onStart={setChosen} />
       )}
     </section>
   );
@@ -60,6 +71,12 @@ export function ExamScreen({ courseId }: { courseId: string }) {
 
 /** Which topics the exam covers: all, or any set, by name in course order. All the ones with questions to start. */
 function Picker({ setup, onStart }: { setup: Ready; onStart: (topicIds: string[]) => void }) {
+  const store = useStore();
+  const ai = useAi();
+  const work = useWork(setup.course.id);
+  const empty = setup.topics.filter((t) => t.questions === 0).map((t) => t.topic.id);
+  // A tap asks for the empty topics' practice sets first, needed now (src/ai/after.ts forExam)
+  const writeEmpty = () => void startWork(setup.course.id, 'exam', () => forExam(store, ai, setup.course.id, empty));
   const askable = setup.topics.filter((t) => t.questions > 0).map((t) => t.topic.id);
   const [picked, setPicked] = useState<Set<string>>(() => new Set(askable.slice(0, EXAM_MAX)));
   const all = picked.size === askable.length;
@@ -87,6 +104,33 @@ function Picker({ setup, onStart }: { setup: Ready; onStart: (topicIds: string[]
           </li>
         ))}
       </ul>
+      {empty.length > 0 &&
+        (work?.running ? (
+          <p className="muted" role="status" data-testid="exam-writing">
+            Claude is writing questions. The topics without any can be picked once they’re in.
+          </p>
+        ) : (
+          <div className="stack">
+            {work?.problem && (
+              <p className="error" role="alert">
+                Claude couldn’t write them: {work.problem.message}
+                {work.problem.signIn && (
+                  <>
+                    {' '}
+                    <a href={signInUrl()} target="_blank" rel="noopener">
+                      Sign in for AI
+                    </a>
+                  </>
+                )}
+              </p>
+            )}
+            <p>
+              <button type="button" onClick={writeEmpty}>
+                Write questions for the {empty.length === 1 ? 'topic' : `${empty.length} topics`} without any
+              </button>
+            </p>
+          </div>
+        ))}
       {tooMany && (
         <p className="error" role="alert">
           An exam can cover at most {EXAM_MAX} topics.

@@ -143,7 +143,9 @@ TypeScript, React 19, Vite 8 (with vite-plugin-pwa), Vitest, Playwright. Node 24
   inline styles the CSP blocks; fonts must not be inlined) and `Penguin` wait for #209's screens. Forms use
   `noValidate` and show our own messages; no `<select>` (WebKit's pulls in a stylesheet the CSP blocks).
   `ConfirmDialog` (never `confirm()`). `AskClaude` (#207): the chat about one answered question, its transcript in
-  memory only; #209 places it in the quiz. Browser tests answer `/ai/` themselves (service workers off there), so they
+  memory only; under a choice's feedback in the quiz and on the results. `ai-work.ts` (#209): the screens' AI work
+  (`after.ts`) one piece at a time in the background, each class's state (`useWork`), and App's reload when it settles;
+  `tests/browsers/study.spec.ts` takes a class from upload to a quiz and an exam against a fake helper. Browser tests answer `/ai/` themselves (service workers off there), so they
   never spend usage.
 - `docs/PROGRESS.md`: the status board. `docs/DESIGN.md`: the design. `docs/design/`: how the app looks
   (`screens.png` and its README: colours, the nav bar, the prototype's Tasks and Classes pages, the restyle's order).

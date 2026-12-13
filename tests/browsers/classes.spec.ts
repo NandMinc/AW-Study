@@ -1,26 +1,28 @@
 // The class screens (#209): the class list, a class with its files, adding PDFs (read and sorted on the device) and
-// the quiz screen before a class has questions. Questions come from topic mapping and practice sets (#203, #204):
-// the quiz itself is tested in src/ui/quiz-run.test.ts and, end to end, once those are in. Nothing here may reach
-// the AI helper: opening a screen or adding a file sends nothing yet.
+// the quiz screen before a class has questions. Here the AI helper fails every job, so the class stays unprepared and
+// says why; study.spec.ts takes a class through mapping, practice sets and its quiz. Opening a screen sends nothing.
 import { makePdf } from '../../src/viewer/test-pdf';
 import { addClass, classRow, watchProblems } from './class-helpers';
 import { expect, test, type Page } from './fixtures';
 import { openUnlocked, reloadUnlocked } from './lock-helpers';
 
+test.use({ serviceWorkers: 'block' }); // Playwright's routing doesn't see a service worker's requests
+
 const pdf = (pages: number) => Buffer.from(makePdf(Array.from({ length: pages }, (_, i) => ({ title: `Week 1 slide ${i + 1}`, body: `Enzymes lower activation energy, point ${i + 1}.` }))));
 
-async function countAi(page: Page): Promise<() => number> {
-  let calls = 0;
+/** Every AI job asked for, answered with nothing usable (a 200, so the browser logs no failed request). */
+async function failAi(page: Page): Promise<string[]> {
+  const jobs: string[] = [];
   await page.route('**/ai/**', (route) => {
-    calls++;
-    return route.fulfill({ status: 500, body: '{}' });
+    jobs.push(new URL(route.request().url()).pathname);
+    return route.fulfill({ status: 200, contentType: 'application/json', body: '{}' });
   });
-  return () => calls;
+  return jobs;
 }
 
 test('a class asks for files, takes PDFs, lists them, and says when its quiz is on its way', async ({ page }) => {
   const problems = await watchProblems(page);
-  const aiCalls = await countAi(page);
+  const jobs = await failAi(page);
   await openUnlocked(page);
   await addClass(page, 'Biology');
   await expect(classRow(page, 'Biology').getByTestId('class-status')).toHaveText('Add a file to start');
@@ -42,8 +44,11 @@ test('a class asks for files, takes PDFs, lists them, and says when its quiz is 
   await expect(files.nth(0)).toContainText('3 pages');
   await expect(files.nth(1)).toContainText('Week 2');
   await expect(files.nth(1)).toContainText('1 page');
-  await expect(page.getByRole('alert')).toContainText('“notes.txt” isn’t a PDF');
-  await expect(page.getByTestId('preparing')).toBeVisible();
+  await expect(page.getByRole('alert').filter({ hasText: 'notes.txt' })).toContainText('“notes.txt” isn’t a PDF');
+  // Adding them asked for the class's topic map, once; the helper's answer was unusable, so it says so
+  await expect(page.getByTestId('work-problem')).toContainText('Claude couldn’t read this class’s files: The AI’s topic map wasn’t usable');
+  expect(jobs).toEqual(['/ai/map']);
+  await expect(page.getByTestId('preparing')).toHaveCount(0); // the problem takes its place
 
   // Deleting a file asks first
   await files.nth(1).getByRole('button', { name: 'Delete Week 2' }).click();
@@ -71,7 +76,7 @@ test('a class asks for files, takes PDFs, lists them, and says when its quiz is 
   await expect(page.getByRole('heading', { level: 2, name: 'Biology' })).toBeVisible();
   await expect(page.getByTestId('file-row')).toHaveCount(1);
 
-  expect(aiCalls()).toBe(0);
+  expect(jobs).toEqual(['/ai/map', '/ai/map']); // the second after the delete; opening screens sent nothing
   expect(await problems()).toEqual([]);
 });
 

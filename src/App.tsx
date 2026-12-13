@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { clearWork, onWorkSettled } from './ui/ai-work';
 import { BackupWatcher } from './backup/BackupWatcher';
 import { APP_NAME } from './brand';
 import type { StudyStore } from './db/store';
@@ -26,10 +27,12 @@ import type { Vault, VaultStatus } from './ui/vault';
 // files, and its quiz.
 export default function App({ store, vault }: { store: StudyStore; vault: Vault }) {
   const route = useRoute();
-  // Bumped when another device's changes arrive (#105), so the pages that list things load again
+  // Bumped when another device's changes arrive (#105) or AI work settles, so the pages that list things load again
   const [dataVersion, setDataVersion] = useState(0);
   const [status, setStatus] = useState<VaultStatus>(() => vault.status());
   const refresh = () => setStatus(vault.status());
+  // AI work started from a screen (src/ui/ai-work.ts) changes what the pages show when it settles
+  useEffect(() => onWorkSettled(() => setDataVersion((v) => v + 1)), []);
   // A new version waits while you're setting up or unlocked (src/ui/update.ts), and applies on locking
   useEffect(() => setActivity(status === 'unlocked' ? 'unlocked' : status === 'new' ? 'unlocking' : 'locked'), [status]);
   // Back from a Google sign-in for unlocking or setting up (#101): once open, on to the class list
@@ -43,6 +46,7 @@ export default function App({ store, vault }: { store: StudyStore; vault: Vault 
   const lock = async () => {
     await vault.forget().catch(() => {});
     vault.lock();
+    clearWork();
     refresh();
     go({ name: 'classes' });
   };
@@ -112,9 +116,9 @@ function Screen({
   return (
     <>
       {route.name === 'classes' && <ClassesScreen key={dataVersion} tour={route.tour ?? false} />}
-      {route.name === 'class' && <ClassScreen key={`${route.courseId}:${dataVersion}`} courseId={route.courseId} />}
+      {route.name === 'class' && <ClassScreen key={route.courseId} courseId={route.courseId} dataVersion={dataVersion} />}
       {route.name === 'quiz' && <QuizScreen key={route.courseId} courseId={route.courseId} />}
-      {route.name === 'exam' && <ExamScreen key={route.courseId} courseId={route.courseId} />}
+      {route.name === 'exam' && <ExamScreen key={route.courseId} courseId={route.courseId} dataVersion={dataVersion} />}
       {route.name === 'settings' && <SettingsScreen onLock={onLock} onReplaced={onReplaced} />}
       {route.name === 'not-found' && (
         <section>
