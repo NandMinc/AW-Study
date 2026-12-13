@@ -5,13 +5,21 @@
 // A topic's pages can come from several files, so they go to the AI numbered 1, 2, 3… in the order of the topic's
 // sources, and come back as page references through that same list (kept in the request, or in the job's sealed note).
 //
-// Which topics: a topic's first set is written when it comes within the lookahead (LOOKAHEAD). Until the
-// frontier exists (#205) that's the first topics by course position the student hasn't answered anything on yet, so
-// sets are written only as far ahead as the student has got, never a whole term at once. A refill follows a quiz: a
-// level with fewer unseen questions than PRACTICE.refillBelow gets more, as variants of questions already seen. Nothing
-// is retired here, so a topic never loses a level it had (the coverage rule).
+// Which topics: a topic's first set is written when it comes within the frontier's lookahead (src/box/frontier.ts,
+// LOOKAHEAD: the next not-started topics in course order, those coming in now first), so sets are written only as far
+// ahead as the student has got, never a whole term at once. Topics chosen for an exam that have no questions yet come
+// first (`priority`, #210). A refill follows a quiz: a level with fewer unseen questions than PRACTICE.refillBelow gets
+// more, as variants of questions already seen. Nothing is retired here, so a topic never loses a level it had (the
+// coverage rule).
+//
+// "Needed by" (the helper's queue order, soonest first, and when it skips waiting for the next batch): now for an exam's
+// topic or one the frontier brings in now (the next quiz probes it); a refill by its topic's next review (FSRS's due
+// date, now if that's past); null for the rest of the lookahead (the next batch is soon enough).
 import { questionKey } from '../db/box';
-import { LOOKAHEAD, PRACTICE } from '../box/rules';
+import { frontier } from '../box/frontier';
+import { replay } from '../box/learner';
+import { deviceTimeZone } from '../lib/studyDay';
+import { PRACTICE } from '../box/rules';
 import { drawPagePng } from '../reading/scan';
 import type { Attempt, BoxStore, FilePage, Level, PageReading, PageRef, PracticeQuestion, PracticeQuestionInput, ReadingKind, Topic, TopicMap } from '../types/box';
 import { openPdf } from '../viewer/pdf';
@@ -26,6 +34,16 @@ export interface PracticeNeed {
   mix: QuestionMix;
   /** For a refill: by level, the seen questions the new ones are variants of, oldest first. */
   variantOf: Record<Level, string[]>;
+  /** When the questions are needed (an ISO time), or null when the next batch is soon enough. */
+  neededBy: string | null;
+}
+
+/** When practice is looked at: now, the student's time zone (the frontier's daily cap), and topics wanted first. */
+export interface PracticeWhen {
+  now: Date;
+  timeZone: string;
+  /** Topics to write first, soonest (an exam's chosen topics with no questions yet, #210). */
+  priority?: string[];
 }
 
 const LEVELS: Level[] = [1, 2, 3];
@@ -34,21 +52,27 @@ const noVariants = (): Record<Level, string[]> => ({ 1: [], 2: [], 3: [] });
 const live = (q: PracticeQuestion) => q.retiredAt === null && q.flag === null;
 const total = (mix: QuestionMix) => mix.choice[0] + mix.choice[1] + mix.choice[2] + mix.short;
 
-/** Which topics need questions written, and how many of each level: first sets in the lookahead, then refills. */
-export function practiceNeeds(map: TopicMap | null, questions: PracticeQuestion[], attempts: Attempt[]): PracticeNeed[] {
+/**
+ * Which topics need questions written, and how many of each level: first sets (priority topics, then the frontier's
+ * lookahead), then refills.
+ */
+export function practiceNeeds(map: TopicMap | null, questions: PracticeQuestion[], attempts: Attempt[], when: PracticeWhen): PracticeNeed[] {
   if (!map) return [];
+  const now = when.now.toISOString();
   const byTopic = new Map<string, PracticeQuestion[]>();
   for (const q of questions.filter(live)) byTopic.set(q.topicId, [...(byTopic.get(q.topicId) ?? []), q]);
   const seen = new Set(attempts.flatMap((a) => a.answers.map((x) => x.questionId)));
   const topics = [...map.topics].sort((a, b) => a.position - b.position);
 
-  // Stand-in for the frontier (#205): the not-started topics next in course order
-  const started = new Set(attempts.flatMap((a) => a.answers.map((x) => x.topicId)));
-  const first: PracticeNeed[] = topics
-    .filter((t) => !started.has(t.id))
-    .slice(0, LOOKAHEAD)
-    .filter((t) => !byTopic.has(t.id))
-    .map((t) => ({ topicId: t.id, reason: 'first', mix: { choice: [...PRACTICE.choice], short: PRACTICE.short }, variantOf: noVariants() }));
+  const states = replay(map, attempts, when.now);
+  const f = frontier(map, states, when.now, when.timeZone);
+  const inMap = new Set(map.topics.map((t) => t.id));
+  const soon = new Set([...(when.priority ?? []), ...f.introduce]);
+  const first: PracticeNeed[] = [...new Set([...(when.priority ?? []).filter((id) => inMap.has(id)), ...f.lookahead])]
+    .filter((id) => !byTopic.has(id))
+    .map((id) => ({ topicId: id, reason: 'first', mix: { choice: [...PRACTICE.choice], short: PRACTICE.short }, variantOf: noVariants(), neededBy: soon.has(id) ? now : null }));
+
+  const dueOf = new Map(states.map((s) => [s.topicId, s.card?.due ?? null]));
 
   const refill: PracticeNeed[] = [];
   for (const t of topics) {
@@ -65,7 +89,8 @@ export function practiceNeeds(map: TopicMap | null, questions: PracticeQuestion[
       choice[level - 1] = Math.max(target - unseen, PRACTICE.refillBelow - unseen);
       variantOf[level] = at.filter((q) => seen.has(q.id)).map((q) => q.id);
     }
-    if (choice.some((n) => n > 0)) refill.push({ topicId: t.id, reason: 'refill', mix: { choice, short: 0 }, variantOf });
+    const due = dueOf.get(t.id) ?? null;
+    if (choice.some((n) => n > 0)) refill.push({ topicId: t.id, reason: 'refill', mix: { choice, short: 0 }, variantOf, neededBy: due === null ? null : due < now ? now : due });
   }
   return [...first, ...refill];
 }
@@ -194,11 +219,12 @@ export function toQuestionInputs(made: (MadeQuestion & { model?: string })[], to
  * Writes the practice sets the class needs now, while the app is open (no account needed), one topic at a time.
  * Gives how many questions were added. Fails as the AI fails (AiError); what was added before that stays.
  */
-export async function writePracticeNow(store: BoxStore, ai: AiBackend, courseId: string, options: { now?: () => Date; signal?: AbortSignal } = {}): Promise<number> {
+export async function writePracticeNow(store: BoxStore, ai: AiBackend, courseId: string, options: { now?: () => Date; timeZone?: string; priority?: string[]; signal?: AbortSignal } = {}): Promise<number> {
   const now = options.now ?? (() => new Date());
   const map = await store.getTopicMap(courseId);
   let added = 0;
-  for (const need of practiceNeeds(map, await store.listQuestions(courseId), await store.listAttempts(courseId))) {
+  const when = { now: now(), timeZone: options.timeZone ?? deviceTimeZone(), priority: options.priority };
+  for (const need of practiceNeeds(map, await store.listQuestions(courseId), await store.listAttempts(courseId), when)) {
     const topic = map!.topics.find((t) => t.id === need.topicId)!;
     let pages = await topicPages(store, topic);
     if (!pages.length) continue;

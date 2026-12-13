@@ -7,7 +7,7 @@ import { GlobalWorkerOptions } from 'pdfjs-dist/legacy/build/pdf.mjs';
 import { beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { setPdfAssetBase } from '../viewer/pdf';
 import { graphDrawing, makePdf } from '../viewer/test-pdf';
-import { PRACTICE } from '../box/rules';
+import { LOOKAHEAD, NEW_PER_QUIZ, PRACTICE } from '../box/rules';
 import { openStudyStore, type StudyStore } from '../db/store';
 import { fakePdf, testPages } from '../db/test-helpers';
 import type { Attempt, ChoiceQuestion, Course, Level, PracticeQuestion, ShortQuestion, Topic, TopicMap } from '../types/box';
@@ -57,8 +57,13 @@ const attempt = (answered: PracticeQuestion[]): Attempt =>
     id: 'a1',
     courseId: 'c1',
     profile: 'quiz',
+    startedAt: '2026-12-12T09:55:00Z',
+    finishedAt: '2026-12-12T10:00:00Z',
     answers: answered.map((x) => ({ form: 'choice', questionId: x.id, topicId: x.topicId, level: x.level, chosen: 0, right: true, ms: 1 })),
   }) as unknown as Attempt;
+/** Looked at two hours after that quiz, in UTC. */
+const WHEN = { now: new Date('2026-12-12T12:00:00Z'), timeZone: 'UTC' };
+const NOW = WHEN.now.toISOString();
 /** A full first set for a topic: PRACTICE.choice at levels 1-3 and PRACTICE.short. */
 const fullSet = (topicId: string) => [
   ...[1, 2, 3].flatMap((l) => Array.from({ length: PRACTICE.choice[l - 1]! }, () => q(topicId, l as Level))),
@@ -67,24 +72,36 @@ const fullSet = (topicId: string) => [
 
 describe('which topics need questions', () => {
   it('nothing before the class has a map', () => {
-    expect(practiceNeeds(null, [], [])).toEqual([]);
+    expect(practiceNeeds(null, [], [], WHEN)).toEqual([]);
   });
 
-  it('first sets for the not-started topics next in course order, as many as the lookahead', () => {
+  it('first sets for the frontier’s lookahead, in course order; those it brings in now are needed now', () => {
     const map = mapOf(topic('t3', 2), topic('t1', 0), topic('t2', 1), topic('t4', 3), topic('t5', 4));
-    const needs = practiceNeeds(map, [], []);
-    expect(needs.map((n) => n.topicId)).toEqual(['t1', 't2', 't3']);
-    expect(needs[0]).toEqual({ topicId: 't1', reason: 'first', mix: { choice: PRACTICE.choice, short: PRACTICE.short }, variantOf: { 1: [], 2: [], 3: [] } });
+    const needs = practiceNeeds(map, [], [], WHEN);
+    expect(needs.map((n) => n.topicId)).toEqual(['t1', 't2', 't3'].slice(0, LOOKAHEAD));
+    expect(needs[0]).toEqual({ topicId: 't1', reason: 'first', mix: { choice: PRACTICE.choice, short: PRACTICE.short }, variantOf: { 1: [], 2: [], 3: [] }, neededBy: NOW });
+    // The frontier brings NEW_PER_QUIZ in now: the rest of the lookahead waits for the next batch
+    expect(needs.map((n) => n.neededBy)).toEqual(needs.map((_, i) => (i < NEW_PER_QUIZ ? NOW : null)));
+  });
+
+  it('an exam’s topics with no questions come first and are needed now, even past the lookahead (#210)', () => {
+    const map = mapOf(topic('t1', 0), topic('t2', 1), topic('t3', 2), topic('t4', 3), topic('t5', 4));
+    const needs = practiceNeeds(map, fullSet('t2'), [], { ...WHEN, priority: ['t5', 't2', 'gone'] });
+    expect(needs.map((n) => [n.topicId, n.neededBy])).toEqual([
+      ['t5', NOW], // first, though past the lookahead
+      ['t1', NOW],
+      ['t3', null],
+    ]); // t2 has its set already; 'gone' isn't in the map
   });
 
   it('moves on only as the student does: a started topic leaves the lookahead, the next comes in', () => {
     const map = mapOf(topic('t1', 0), topic('t2', 1), topic('t3', 2), topic('t4', 3));
     const sets = [...fullSet('t1'), ...fullSet('t2'), ...fullSet('t3')];
     // Written but not started: nothing more
-    expect(practiceNeeds(map, sets, [])).toEqual([]);
+    expect(practiceNeeds(map, sets, [], WHEN)).toEqual([]);
     // t1 started (one question answered): t4 comes into the lookahead
     const one = sets.find((x) => x.topicId === 't1' && x.level === 1)!;
-    expect(practiceNeeds(map, sets, [attempt([one])]).map((n) => [n.topicId, n.reason])).toEqual([['t4', 'first']]);
+    expect(practiceNeeds(map, sets, [attempt([one])], WHEN).map((n) => [n.topicId, n.reason])).toEqual([['t4', 'first']]);
   });
 
   it('refills a level with too few unseen questions, as variants of the seen ones, oldest first', () => {
@@ -92,10 +109,14 @@ describe('which topics need questions', () => {
     const set = fullSet('t1');
     const level1 = set.filter((x) => x.level === 1); // 4
     const seen = level1.slice(0, 2); // 2 unseen left: below 3
-    const [need] = practiceNeeds(map, set, [attempt(seen)]);
-    expect(need).toEqual({ topicId: 't1', reason: 'refill', mix: { choice: [2, 0, 0], short: 0 }, variantOf: { 1: seen.map((x) => x.id), 2: [], 3: [] } });
+    const [need] = practiceNeeds(map, set, [attempt(seen)], WHEN);
+    expect(need).toMatchObject({ topicId: 't1', reason: 'refill', mix: { choice: [2, 0, 0], short: 0 }, variantOf: { 1: seen.map((x) => x.id), 2: [], 3: [] } });
+    // Needed by the topic's next review (FSRS's due date after that quiz), or now once that has passed
+    expect(need!.neededBy! > NOW).toBe(true);
+    const [later] = practiceNeeds(map, set, [attempt(seen)], { ...WHEN, now: new Date('2027-06-01T00:00:00Z') });
+    expect(later!.neededBy).toBe('2027-06-01T00:00:00.000Z');
     // Exactly the threshold left unseen (3): no refill yet
-    expect(practiceNeeds(map, set, [attempt(level1.slice(0, 1))])).toEqual([]);
+    expect(practiceNeeds(map, set, [attempt(level1.slice(0, 1))], WHEN)).toEqual([]);
   });
 
   it('counts level 3’s short answer, and leaves out retired and flagged questions', () => {
@@ -105,7 +126,7 @@ describe('which topics need questions', () => {
     const l3 = set.filter((x) => x.level === 3 && x.form === 'choice');
     l3[0]!.retiredAt = '2026-12-12T00:00:00Z';
     l3[1]!.flag = 'wrong-answer';
-    const [need] = practiceNeeds(map, set, []);
+    const [need] = practiceNeeds(map, set, [], WHEN);
     expect(need?.mix).toEqual({ choice: [0, 0, 2], short: 0 });
   });
 });
@@ -132,7 +153,7 @@ describe('what goes to the AI and what comes back', () => {
     { ref: { fileId: 'f2', page: 7 }, text: 'Seven', fingerprint: { text: 't', look: 'l' }, hard: false, plain: 'Seven' },
     { ref: { fileId: 'f1', page: 3 }, text: 'Three', fingerprint: { text: 't', look: 'l' }, hard: false, plain: 'Three' },
   ];
-  const need = { topicId: 't1', reason: 'refill' as const, mix: { choice: [1, 1, 0] as [number, number, number], short: 0 }, variantOf: { 1: ['old1'], 2: [], 3: [] } };
+  const need = { topicId: 't1', reason: 'refill' as const, neededBy: null, mix: { choice: [1, 1, 0] as [number, number, number], short: 0 }, variantOf: { 1: ['old1'], 2: [], 3: [] } };
 
   it('numbers the topic’s pages 1… in order, and avoids repeating the topic’s questions', () => {
     const existing = [q('t1', 1, { question: 'Already asked?' }), q('t2', 1, { question: 'Another topic?' })];

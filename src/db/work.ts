@@ -36,6 +36,8 @@ export interface WorkState {
   sent: Record<string, SentWork>; // by job id
   /** Classes whose practice sets are to be looked at next round (#204): after a quiz, or a new map. */
   pending?: string[];
+  /** Topics to write first, as soon as they can go (an exam's chosen topics with no questions yet, #210). */
+  priority?: string[];
   /** The last problem, for Settings (null when the last round went well). */
   problem: string | null;
   lastRound: string | null;
@@ -73,7 +75,7 @@ export function workMethods({ db, key }: { db: HonedDb; key: () => CryptoKey | n
       // The prototype's jobs (sections, before #202) have no kind: forget them
       const kinds = new Set(['map', 'practice']);
       const sent = Object.fromEntries(Object.entries(value.sent ?? {}).filter(([, w]) => kinds.has((w as Partial<SentWork>)?.kind as string)));
-      return { problem: value.problem ?? null, lastRound: value.lastRound ?? null, sent, pending: value.pending ?? [] };
+      return { problem: value.problem ?? null, lastRound: value.lastRound ?? null, sent, pending: value.pending ?? [], priority: value.priority ?? [] };
     },
     async setWorkState(state) {
       if (state === null) await db.delete('meta', 'work');

@@ -2,6 +2,9 @@
 // check and sealing (helper/queue.mjs, rounds.mjs, mapping.mjs) behind a fake fetch, with only Claude faked: it reads
 // the request's DATA block and answers as a careful mapper would. Nothing leaves the test.
 import 'fake-indexeddb/auto';
+import { FakeAiBackend } from './fake';
+import { afterQuiz, afterUpload, forExam } from './after';
+import { LOOKAHEAD } from '../box/rules';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 // @ts-expect-error: the helper is plain JavaScript
 import { createQueue, validateWork, WorkError } from '../../helper/queue.mjs';
@@ -153,7 +156,7 @@ async function setUp(store_?: StudyStore, dataKey?: CryptoKey) {
   return key;
 }
 const upload = (fileName: string) => store.addFile({ courseId: course.id, title: '', fileName, data: fakePdf(fileName), pages: testPages(3, (p) => `${fileName} page ${p}`) });
-const options = (s: ReturnType<typeof servers>) => ({ fetcher: s.fetcher, now: () => clock });
+const options = (s: ReturnType<typeof servers>) => ({ fetcher: s.fetcher, now: () => clock, timeZone: 'UTC' });
 /** Moves the clock to the next batch and lets the helper's queue run. */
 async function batch(s: ReturnType<typeof servers>) {
   clock = new Date(clock.getTime() + HOUR);
@@ -380,8 +383,9 @@ describe('practice sets in the background, end to end (#204)', () => {
     const s = servers();
     const { file, topic, round } = await mapped(s);
     expect(round.practice).toEqual([topic.id]);
-    const job = s.calls.filter((c) => c.url === '/ai/work').at(-1)!.body as { kind?: string; reading: string; pages: { page: number; image: null; fp: string }[]; questions: { requests: { pages: number[]; count: number }[] }; note: string };
+    const job = s.calls.filter((c) => c.url === '/ai/work').at(-1)!.body as { kind?: string; neededBy: string | null; reading: string; pages: { page: number; image: null; fp: string }[]; questions: { requests: { pages: number[]; count: number }[] }; note: string };
     expect(job.kind).toBeUndefined(); // ordinary page work
+    expect(job.neededBy).toBe(clock.toISOString()); // the frontier brings it in now: the next quiz probes it
     expect(job.reading).toBe('quick');
     expect(job.pages.map((p) => p.page)).toEqual([1]); // numbered 1… (the topic has one page)
     expect(job.pages[0]!.fp).toMatch(/^[0-9a-f]{64}$/);
@@ -398,6 +402,37 @@ describe('practice sets in the background, end to end (#204)', () => {
     // Filing it sent nothing more: the next sets follow the student
     expect(filed.practice).toEqual([]);
     expect((await store.getWorkState()).sent).toEqual({});
+  });
+
+  it('an exam’s topic past the lookahead goes first, needed now, and then no longer waits as a priority (#210)', async () => {
+    await setUp();
+    for (const week of [1, 2, 3, 4]) await upload(`Week ${week}.pdf`);
+    const s = servers();
+    await queueMapping(store, course.id, { ...options(s), mode: 'incremental' });
+    await batch(s);
+    const first = (await workOnce(store, options(s)))!;
+    const topics = (await store.getTopicMap(course.id))!.topics;
+    expect(first.practice).toEqual(topics.slice(0, LOOKAHEAD).map((t) => t.id));
+    const last = topics.at(-1)!;
+    expect(await requestPractice(store, course.id, { priority: [last.id] })).toBe(true);
+    expect((await store.getWorkState()).priority).toEqual([last.id]);
+    expect((await workOnce(store, options(s)))!.practice).toEqual([last.id]);
+    const job = s.calls.filter((c) => c.url === '/ai/work').at(-1)!.body as { neededBy: string | null };
+    expect(job.neededBy).toBe(clock.toISOString());
+    expect((await store.getWorkState()).priority).toEqual([]);
+  });
+
+  it('with an account, afterUpload, afterQuiz and forExam only queue: nothing is asked of the AI now', async () => {
+    await setUp();
+    await upload('Week 1.pdf');
+    const s = servers();
+    const ai = new FakeAiBackend();
+    expect(await afterUpload(store, ai, course.id, options(s))).toEqual({ queued: true });
+    expect(s.calls.filter((c) => c.url === '/ai/work').map((c) => (c.body as { kind?: string }).kind)).toEqual(['map']);
+    expect(await afterQuiz(store, ai, course.id, options(s))).toEqual({ queued: true });
+    expect(await forExam(store, ai, course.id, ['t-later'], options(s))).toEqual({ queued: true });
+    expect((await store.getWorkState()).priority).toEqual(['t-later']);
+    expect(ai.calls).toEqual([]);
   });
 
   it('after a quiz, refills what ran low as variants of what was answered', async () => {
