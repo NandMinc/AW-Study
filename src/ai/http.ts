@@ -5,8 +5,9 @@
 // When the Access sign-in has lapsed, Access answers with a redirect to its sign-in page (on
 // another site). We never follow it (`redirect: 'manual'`): the fetch sees an "opaque redirect",
 // and we say 'signed-out' so the screen can open signInUrl() in a window for the user.
-import { AiError, type AiBackend, type AiStatus, type AskRequest, type ExplainRequest, type GradeManyRequest, type GradeRequest, type MakeQuestionsRequest, type PageReadingResult, type ReadPageRequest, type WrittenRequest } from './backend';
-import { checkGrade, checkGradeMany, checkQuestions, checkText, checkWritten } from './check';
+import { AiError, type AiBackend, type AiStatus, type AskRequest, type ExplainRequest, type GradeManyRequest, type GradeRequest, type MakeQuestionsRequest, type MapTopicsRequest, type MapTopicsResult, type PageReadingResult, type ReadPageRequest, type WrittenRequest } from './backend';
+import { checkGrade, checkGradeMany, checkQuestions, checkText, checkTopicMap, checkWritten } from './check';
+import { readUsage } from './usage';
 
 /**
  * Opens in a window to sign in to Cloudflare Access. The helper's /ai/signin page then says you're in
@@ -81,6 +82,11 @@ export class HttpAiBackend implements AiBackend {
       throw new AiError('unavailable', 'The AI helper’s answer wasn’t readable.');
     }
     return reply as PageReadingResult;
+  }
+
+  async mapTopics(request: MapTopicsRequest, signal?: AbortSignal): Promise<MapTopicsResult> {
+    const reply = await this.post('map', request, signal);
+    return { map: checkTopicMap(reply, request.mode), usage: readUsage((reply as { usage?: unknown }).usage) };
   }
 
   private post(job: string, body: unknown, signal?: AbortSignal): Promise<unknown> {

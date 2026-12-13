@@ -290,3 +290,39 @@ describe('exam style (#121)', () => {
     expect(fake.calls.map((c) => c.job)).toEqual(['makeQuestions', 'gradeMany']);
   });
 });
+
+describe('mapping topics (#203)', () => {
+  const topic = { id: 't1', name: 'Acids', summary: 'Proton donors.', position: 0, positionHint: '', difficulty: 0.3, sources: [{ fileId: 'f1', page: 1 }], mergedFrom: [], splitFrom: null };
+  const request = { mode: 'full' as const, files: [{ id: 'f1', title: 'Week 1', pages: [{ page: 1, text: 'Acids' }] }], present: ['f1'], existing: [] };
+  const usage = [{ kind: 'map-topics', model: 'claude-sonnet-5-5', tokensIn: 900, tokensOut: 90, ms: 4_000, calls: 1 }];
+
+  it('posts to /ai/map and gives the map with what it cost', async () => {
+    const { seen, fetcher } = fakeFetch(() => json(200, { mode: 'full', topics: [topic], retired: [], fileIds: ['f1'], usage }));
+    const result = await new HttpAiBackend('/ai/', fetcher).mapTopics(request);
+    expect(seen[0]?.url).toBe('/ai/map');
+    expect(JSON.parse(String(seen[0]?.init.body))).toEqual(request);
+    expect(result).toEqual({ map: { mode: 'full', topics: [topic], retired: [], fileIds: ['f1'] }, usage });
+  });
+
+  it('refuses a map without the shape the store needs, and takes a reply without usage', async () => {
+    for (const bad of [{ topics: [], retired: [], fileIds: ['f1'] }, { topics: [{ ...topic, id: '' }], retired: [], fileIds: [] }, { topics: [topic], fileIds: [] }, null]) {
+      const { fetcher } = fakeFetch(() => json(200, bad));
+      expect(await codeOf(new HttpAiBackend('/ai/', fetcher).mapTopics(request))).toBe('unavailable');
+    }
+    const { fetcher } = fakeFetch(() => json(200, { topics: [topic], retired: [], fileIds: ['f1'] }));
+    expect((await new HttpAiBackend('/ai/', fetcher).mapTopics(request)).usage).toEqual([]);
+  });
+
+  it('the fake keeps existing topics and adds one per file nothing comes from yet', async () => {
+    const fake = new FakeAiBackend();
+    const first = await fake.mapTopics(request);
+    expect(first.map.topics.map((t) => t.name)).toEqual(['Topic from Week 1']);
+    const second = await fake.mapTopics({ mode: 'incremental', files: [{ id: 'f2', title: 'Week 2', pages: [{ page: 1, text: 'Bases' }, { page: 2, text: ' ' }] }], present: ['f1', 'f2'], existing: first.map.topics });
+    expect(second.map.topics.map((t) => [t.id, t.position])).toEqual([
+      [first.map.topics[0]!.id, 0],
+      [expect.any(String), 1],
+    ]);
+    expect(second.map.topics[1]!.sources).toEqual([{ fileId: 'f2', page: 1 }]);
+    expect(second.usage[0]!.kind).toBe('map-topics');
+  });
+});

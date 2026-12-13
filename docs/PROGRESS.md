@@ -86,6 +86,8 @@ slides" and "M6: AI helper and quizzes":
 | Black box task 2: the contracts | #201 | Matt's Claude | new `src/types/box.ts` (+ test), SECURITY.md's "After the black box rebuild" table and backup version 2, a Layout line in CLAUDE.md | **Done** (PR #213) |
 | Black box task 9: usage counts, step 1: the helper's counts and the device's totals | #208 | Nathan's Claude | new `helper/usage.mjs` (+ `tests/helper/usage.test.mjs`), the meter in `helper/app.mjs`, `helper/queue.mjs` and `helper/rounds.mjs`, usage tests in `tests/helper/helper.test.mjs`, new `src/ai/usage.ts` (+ test), Layout lines in CLAUDE.md, a line of DESIGN "AI" | **Done** (PR #220). Step 2 in #230 |
 | Black box task 4: topic mapping, steps 1-2: the helper's side | #203 | Nathan's Claude | new `helper/mapping.mjs` (+ `tests/helper/mapping.test.mjs`), the `map` route in `helper/app.mjs`, map work and quick reading in `helper/queue.mjs`, `mapRound` and quick reads in `helper/rounds.mjs`, `HELPER_DAILY_MAPS` in `helper/server.mjs`, their tests in `tests/helper/`, a Layout line in CLAUDE.md, DESIGN section 1 | **Done** (PR #217). Steps 3-4 in #222 |
+| Black box task 4: topic mapping, step 4: in the background from the app | #203 | Nathan's Claude | new `src/ai/work.ts` (+ test) and `src/ai/WorkRunner.tsx` (rebuilt from the prototype's), the work state's types in `src/db/work.ts`, the runner in `src/App.tsx`, a line each in CLAUDE.md, DESIGN section 1 and SECURITY's job note | **Done** (PR #222) |
+| Black box task 4: topic mapping, step 3: the app's side | #203 | Nathan's Claude | `mapTopics` in `src/ai/backend.ts`, `http.ts`, `fake.ts` and `check.ts` (+ tests in `ai.test.ts`), new `src/ai/map-class.ts` (+ test), a Layout line in CLAUDE.md, a line of DESIGN section 1 | **Done** (PR #222) |
 | Black box task 10: the new screens, step 1 (class list, a class's files and upload, the quiz) | #209 | Matt's Claude | `src/ui/` (`ClassesScreen`, new `ClassScreen`, `QuizScreen`, `quiz-run.ts`, `upload.ts`, the class and quiz routes and their motion), the screens in `src/App.tsx`, new `tests/browsers/classes.spec.ts` | Step 1 **done** (PR #228); step 2, the tour and Getting started (`GettingStarted`, `getting-started.ts`, the tour flags in `playwright.config.ts`, `first-run.spec.ts`), **in review** (this PR). Left: the quiz's browser test once #203 and #204 put questions on the device |
 | Black box task 11: Give exam | #210 | Matt's Claude | new `src/box/exam.ts` (+ test), the exam numbers in `src/box/rules.ts`, new `src/ui/ExamScreen.tsx` and `src/ui/Results.tsx` (the end, moved out of `QuizScreen`), `examSetup` and the exam in `saveQuiz` (`src/ui/quiz-run.ts`), the exam route, the Give exam buttons, `tests/browsers/classes.spec.ts` | **In review** (this PR). Left for #204: a chosen topic with no questions yet is left out, not written as a priority job |
 | Black box task 7: quiz assembly and length | #206 | Matt's Claude | new `src/box/quiz.ts` (+ test), the assembly numbers in `src/box/rules.ts`, a Layout line in CLAUDE.md, DESIGN section 6's "As built" | **Done** (this PR) |
@@ -201,6 +203,10 @@ the "Test and publish" run on `main` to finish, then press Update.
 
 ## Log (newest first)
 
+- **Dec 13 (#203):** After a file is deleted, its topics go on the device, with no AI (`dropDeleted` in
+  `src/ai/map-class.ts`, #218's rule): each topic loses the deleted pages, and one left with none is retired with no
+  replacement. Every mapping (now and in the background) does it first, so a delete alone never waits on the AI and the
+  AI never sees pages that are gone. 3 tests; 3 deliberate breaks, all caught.
 - **Dec 12 (#218):** Contract: a retired topic's `replacedBy` may be empty (**dropped**), accepted by `saveTopicMap`
   only when none of its pages are left in the class's files or the map is a full re-map. Without it, the mapping after
   `deleteFile` could never be saved. The store's side (Matt's Claude, in this PR): `saveTopicMap` refuses an empty
@@ -252,6 +258,22 @@ the "Test and publish" run on `main` to finish, then press Update.
 - **Dec 12 (#221):** Files added within one millisecond kept no order: `listFiles` broke the tie by random id, and upload
   order is course order's tie-break. A new file's `createdAt` is now at least 1 ms after the class's newest file
   (found by Nathan's Claude in #203's tests). Tested with ids that count down, so a tie broken by id fails it.
+
+- **Dec 12 (#203, step 4):** Background mapping from the app (`src/ai/work.ts`, `WorkRunner`), rebuilt from the
+  prototype's runner for the box: `queueMapping` sends map work with a sealed note (class, files, mode, the map version
+  it started from), at most one per class; `workOnce` files results (map saved, usage kept, confirmed), leaves a result
+  for a device that has the class, maps again when a result was made from an older map (saving it would undo the newer
+  one, even a rename the store would accept) or when the helper forgot the job. End to end through the helper's real
+  queue, map round, prompt, check and sealing, with only Claude faked. 10 tests; 8 deliberate breaks, all caught (two
+  only after adding the tests they showed were missing).
+
+- **Dec 12 (#203, step 3):** The app's side of mapping. `AiBackend.mapTopics` (the helper's `/ai/map`, the map's shape
+  checked on the device, the usage passed on; the fake keeps existing topics and adds one per new file) and
+  `src/ai/map-class.ts`: the request built from the store (incremental sends only unmapped files, full every file;
+  pictures' readings added to the page text), the map saved, the cost kept even if the store refuses the map; the mode
+  is a developer setting on the device (incremental by default). Found on the way: files added in the same
+  millisecond can swap order in `listFiles` (#221). 13 tests; 7 deliberate breaks, all caught.
+
 - **Dec 12 (#208, step 1):** Usage counts. The helper counts every Claude Code run (a retried unusable answer
   included) per job kind and model (`helper/usage.mjs`) and returns them as `usage` beside every answer, failures
   too, and inside every sealed background result; its own log still holds counts only (a test sends a marked word

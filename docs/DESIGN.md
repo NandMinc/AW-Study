@@ -153,7 +153,12 @@ request per upload (it decides lineage). With an account it runs in the backgrou
 queue (`kind: "map"` on `POST /ai/work`), sealed like every background result, counted against its own daily limit
 (30 a person, `HELPER_DAILY_MAPS`) rather than pages; without one, the app asks `POST /ai/map` while it's open. The
 upload's picture pages are read first as **quick** reading work (`reading: "quick"`: Haiku only); a later full reading
-of the same page (near the frontier) asks Sonnet when Haiku's reading says it needs it.
+of the same page (near the frontier) asks Sonnet when Haiku's reading says it needs it. In the app (`src/ai/map-class.ts`)
+each page's text goes with what its pictures hold added; the mode is **incremental** unless the developer setting
+switches full re-map on, and the first mapping of a class sends every file either way. A request's cost is kept even
+when the store refuses the map it brought. In the background (`src/ai/work.ts`) a class has at most one mapping on its
+way; its sealed note records the map version it started from, and a result made from an older map than the class has
+now is mapped again from what's there, never saved (it would undo the newer map).
 
 ### 2. Practice sets (AI, per topic)
 
