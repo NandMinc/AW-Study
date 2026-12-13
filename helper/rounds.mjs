@@ -26,7 +26,7 @@ export const READING_MODELS = { first: 'claude-haiku-5-5', stronger: 'claude-son
  */
 /**
  * Reads one page (its picture and text): Haiku, then Sonnet if Haiku found hard content or couldn't read a part.
- * The batch's reading round and the helper's `read` job (Explain or Ask on a page not read yet, #175) both use it.
+ * The batch's reading round and the helper's `read` job (a page read now, #175) both use it.
  * Gives { reading, model }; throws if the page can't be read twice running. `options.quick`: Haiku only, never Sonnet
  * (reading at upload, #203: enough for the topic map; the hard pages get Sonnet near the frontier).
  */

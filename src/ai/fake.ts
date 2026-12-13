@@ -6,8 +6,8 @@ import {
   type AiBackend,
   type AiErrorCode,
   type AiStatus,
-  type AskRequest,
-  type ExplainRequest,
+  type ChatRequest,
+  type ChatResult,
   type GradeManyRequest,
   type GradeRequest,
   type MadeQuestion,
@@ -26,8 +26,7 @@ export type FakeCall =
   | { job: 'makeWrittenQuestions'; request: WrittenRequest }
   | { job: 'gradeAnswer'; request: GradeRequest }
   | { job: 'gradeMany'; request: GradeManyRequest }
-  | { job: 'explain'; request: ExplainRequest }
-  | { job: 'ask'; request: AskRequest }
+  | { job: 'chat'; request: ChatRequest }
   | { job: 'readPage'; request: ReadPageRequest }
   | { job: 'mapTopics'; request: MapTopicsRequest };
 
@@ -98,14 +97,15 @@ export class FakeAiBackend implements AiBackend {
   }
 
 
-  async explain(request: ExplainRequest) {
-    this.record({ job: 'explain', request });
-    return `An explanation of “${request.selection}”.`;
-  }
-
-  async ask(request: AskRequest) {
-    this.record({ job: 'ask', request });
-    return `An answer to “${request.question}”.`;
+  /** Answers the student's last turn by quoting it, saying which option was right (or the first point). */
+  async chat(request: ChatRequest): Promise<ChatResult> {
+    this.record({ job: 'chat', request });
+    const last = request.turns.at(-1)!.text;
+    const right = request.form === 'choice' ? request.options[request.answer] : request.points[0]!;
+    return {
+      text: `About “${firstWords(last)}”: the answer is “${right}”. Reply ${Math.ceil(request.turns.length / 2)}.`,
+      usage: [{ kind: 'ask', model: 'claude-sonnet-5-5', tokensIn: 500, tokensOut: 50, ms: 10, calls: 1 }],
+    };
   }
 
   async readPage(request: ReadPageRequest): Promise<PageReadingResult> {

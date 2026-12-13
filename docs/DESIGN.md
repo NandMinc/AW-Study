@@ -307,6 +307,12 @@ helper with the per-person limits, like every AI job.
   source pages in the question's refs.
 - **Multi-turn:** the helper runs `claude -p`, so each turn resends the short transcript.
 - **It never changes the learner model.** Transcripts are dropped when the quiz closes (open question: saving chats).
+- **Built (#207):** the helper's `chat` job (`helper/chat.mjs`, Sonnet) takes exactly those fields and refuses any other,
+  so nothing else from the device can ride along; the device's side is `src/ai/ask.ts` and the chat `src/ui/AskClaude.tsx`
+  (placed in the quiz by task 10). At most 10 source pages (40,000 characters of text) and 20 turns (10 questions from
+  the student); a question whose files were all deleted is still talked about, with no pages. Each turn counts as one
+  request against the daily limit and keeps a usage record (kind `ask`). It replaces the prototype's `explain` and `ask`
+  jobs, which are gone from the helper and `AiBackend`.
 
 ## Classes, files and topics
 

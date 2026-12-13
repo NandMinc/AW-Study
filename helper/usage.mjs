@@ -14,8 +14,7 @@ export const JOB_KINDS = {
   style: 'practice-set',
   grade: 'mark',
   'grade-many': 'mark',
-  explain: 'ask',
-  ask: 'ask',
+  chat: 'ask',
 };
 
 /** A meter for one job: add each run, then `summary()` gives one entry per kind and model, in the order first seen. */

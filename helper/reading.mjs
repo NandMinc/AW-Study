@@ -2,8 +2,8 @@
 // from tools/read-pages in #168, which still uses it for the model test).
 //
 // One page at a time: the page's picture plus the text PDF.js already found on it. The answer is what that
-// text misses: words that are only in pictures, and what each diagram means, so quizzes, Explain and Ask
-// can use it. `unsure` is how a cheap model asks for a stronger one (the design's "Haiku first").
+// text misses: words that are only in pictures, and what each diagram means, so the topic map, practice sets and
+// Ask Claude can use it. `unsure` is how a cheap model asks for a stronger one (the design's "Haiku first").
 
 export const READING_SYSTEM = [
   'You read one page of a student\'s course material (a lecture slide, a handout or a textbook page) for a study app.',

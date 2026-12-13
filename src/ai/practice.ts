@@ -128,11 +128,19 @@ const PAGE_TEXT = 8_000;
 const TOTAL_TEXT = 120_000;
 
 /** A topic's pages in the order of its sources (at most PRACTICE.maxPages, within the helper's text limits). */
-export async function topicPages(store: BoxStore, topic: Topic): Promise<PracticePage[]> {
+export function topicPages(store: BoxStore, topic: Topic): Promise<PracticePage[]> {
+  return sourcePages(store, topic.sources.slice(0, PRACTICE.maxPages), { pageText: PAGE_TEXT, totalText: TOTAL_TEXT });
+}
+
+/**
+ * These pages with their text and pictures' readings, in order, until the text would pass `totalText` (each page cut
+ * at `pageText`). A page that's gone (its file deleted) is left out. Also what Ask Claude sends (./ask.ts, #207).
+ */
+export async function sourcePages(store: BoxStore, refs: PageRef[], limits: { pageText: number; totalText: number }): Promise<PracticePage[]> {
   const out: PracticePage[] = [];
-  const files = new Map<string, { pages: Map<number, Awaited<ReturnType<BoxStore['getFilePages']>>[number]>; readings: Map<number, Awaited<ReturnType<BoxStore['listPageReadings']>>[number]> }>();
+  const files = new Map<string, { pages: Map<number, FilePage>; readings: Map<number, PageReading> }>();
   let used = 0;
-  for (const ref of topic.sources.slice(0, PRACTICE.maxPages)) {
+  for (const ref of refs) {
     let file = files.get(ref.fileId);
     if (!file) {
       try {
@@ -146,10 +154,10 @@ export async function topicPages(store: BoxStore, topic: Topic): Promise<Practic
     const page = file.pages.get(ref.page);
     if (!page) continue;
     const reading = file.readings.get(ref.page);
-    const text = pageText(page, reading).slice(0, PAGE_TEXT);
-    if (used + text.length > TOTAL_TEXT) break;
+    const text = pageText(page, reading).slice(0, limits.pageText);
+    if (used + text.length > limits.totalText) break;
     used += text.length;
-    out.push({ ref, text, fingerprint: page.fingerprint, hard: needsStrongRead(page, reading), plain: page.text.slice(0, PAGE_TEXT) });
+    out.push({ ref, text, fingerprint: page.fingerprint, hard: needsStrongRead(page, reading), plain: page.text.slice(0, limits.pageText) });
   }
   return out;
 }

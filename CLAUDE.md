@@ -118,7 +118,9 @@ TypeScript, React 19, Vite 8 (with vite-plugin-pwa), Vitest, Playwright. Node 24
   saved), run by `WorkRunner` while unlocked; the work state's types are in `src/db/work.ts`. `practice.ts` (#204):
   `practiceNeeds` (first sets in the lookahead, refills), a topic's pages and request (hard pages drawn as pictures:
   `needsStrongRead`, `drawHardPages`), the questions filed under the topic with `variantOf`; `writePracticeNow` without an account; `work.ts` sends them for an account
-  (`requestPractice` after a quiz).
+  (`requestPractice` after a quiz); `sourcePages` (pages with their readings, shared with Ask Claude). `ask.ts` (#207):
+  Ask Claude, one turn at a time (`askClaude`: the question, the student's answer, its source pages and the chat so far
+  through `AiBackend.chat`; keeps the usage, never touches attempts).
 - `src/box/`: the black box's device half. `rules.ts`: the tuning numbers (practice sets so far, #204).
 - `src/ui/`: the screens (React). `route.ts` (hash routes, no router library), `store-context.ts`
   (the store reaches screens through React context). Two main pages behind `NavBar`: `ClassesScreen` (`#/`, the
@@ -136,7 +138,8 @@ TypeScript, React 19, Vite 8 (with vite-plugin-pwa), Vitest, Playwright. Node 24
   `\[` `\]`, split by `src/quiz/math.ts`, drawn by KaTeX with `trust: false`; never `renderToString` into HTML, whose
   inline styles the CSP blocks; fonts must not be inlined) and `Penguin` wait for #209's screens. Forms use
   `noValidate` and show our own messages; no `<select>` (WebKit's pulls in a stylesheet the CSP blocks).
-  `ConfirmDialog` (never `confirm()`). Browser tests answer `/ai/` themselves (service workers off there), so they
+  `ConfirmDialog` (never `confirm()`). `AskClaude` (#207): the chat about one answered question, its transcript in
+  memory only; #209 places it in the quiz. Browser tests answer `/ai/` themselves (service workers off there), so they
   never spend usage.
 - `docs/PROGRESS.md`: the status board. `docs/DESIGN.md`: the design. `docs/design/`: how the app looks
   (`screens.png` and its README: colours, the nav bar, the prototype's Tasks and Classes pages, the restyle's order).
@@ -148,7 +151,8 @@ TypeScript, React 19, Vite 8 (with vite-plugin-pwa), Vitest, Playwright. Node 24
   server (its own modules only) that checks the Cloudflare Access token, picks the person's own
   Claude Code token and runs `claude -p` with no tools (`helper/claude.mjs`). Tests in
   `tests/helper/` with a fake `claude`; never a real token in tests or CI. `helper/mapping.mjs` (#203): the `map` job
-  (`POST /ai/map`), a class's files into its next topic map with stable ids and lineage. `helper/usage.mjs` (#208):
+  (`POST /ai/map`), a class's files into its next topic map with stable ids and lineage. `helper/chat.mjs` (#207): the
+  `chat` job (`POST /ai/chat`, Sonnet), Ask Claude's turn; it refuses any field it doesn't list. `helper/usage.mjs` (#208):
   every Claude Code run counted (tokens in and out, model, time), totalled per job kind and model.
 - `sync/` (#95): the sync server, its own image `ghcr.io/nandminc/aw-study-sync` (Node's own modules, `node:sqlite`), at `/api/`:
   Google sign-in (`google.mjs`), accounts and sessions (`app.mjs`, `db.mjs`, numbered schema steps). Tests in `tests/sync/`
