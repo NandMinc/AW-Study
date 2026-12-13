@@ -9,6 +9,7 @@ import {
   type ChatRequest,
   type ChatResult,
   type GradeManyRequest,
+  type GradeManyResult,
   type GradeRequest,
   type MadeQuestion,
   type MadeQuestionsResult,
@@ -89,13 +90,14 @@ export class FakeAiBackend implements AiBackend {
   }
 
   /** Like gradeAnswer, one per item: a point is made when the answer contains it. */
-  async gradeMany(request: GradeManyRequest) {
+  async gradeMany(request: GradeManyRequest): Promise<GradeManyResult> {
     this.record({ job: 'gradeMany', request });
-    return request.items.map((item) => {
+    const grades = request.items.map((item) => {
       const answer = item.answer.toLowerCase();
       const mark = item.points.filter((p) => answer.includes(p.toLowerCase())).length;
       return { mark, outOf: item.points.length, feedback: mark === item.points.length ? 'All there.' : 'Some points are missing.' };
     });
+    return { grades, usage: [{ kind: 'mark', model: 'claude-sonnet-5-5', tokensIn: 800, tokensOut: 120, ms: 10, calls: 1 }] };
   }
 
 

@@ -268,7 +268,7 @@ describe('exam style (#121)', () => {
 
   it('gradeMany posts to /ai/grade-many and gives one grade per answer, out of its points', async () => {
     const { seen, fetcher } = fakeFetch(() => json(200, { marks: [{ mark: 1, feedback: 'Half.' }, { mark: 0, feedback: 'Blank.' }] }));
-    expect(await new HttpAiBackend('/ai/', fetcher).gradeMany({ slides: SLIDES, items })).toEqual([
+    expect((await new HttpAiBackend('/ai/', fetcher).gradeMany({ slides: SLIDES, items })).grades).toEqual([
       { mark: 1, outOf: 2, feedback: 'Half.' },
       { mark: 0, outOf: 1, feedback: 'Blank.' },
     ]);
@@ -298,7 +298,9 @@ describe('exam style (#121)', () => {
       ['short', 3],
     ]);
     expect(checkQuestions({ questions: made }, pages, 4, { choice: [1, 1, 1], short: 1 })).toHaveLength(4);
-    expect((await fake.gradeMany({ slides: SLIDES, items })).map((g) => g.mark)).toEqual([1, 0]);
+    const marked = await fake.gradeMany({ slides: SLIDES, items });
+    expect(marked.grades.map((g) => g.mark)).toEqual([1, 0]);
+    expect(marked.usage.map((u) => u.kind)).toEqual(['mark']);
     expect(fake.calls.map((c) => c.job)).toEqual(['makeQuestions', 'gradeMany']);
   });
 });
@@ -313,6 +315,13 @@ describe('usage from the direct jobs (#208)', () => {
     expect((await new HttpAiBackend('/ai/', fetcher).makeQuestions({ pages: SLIDES, count: 1 })).usage).toEqual(said);
     const bare = fakeFetch(() => json(200, { questions: [good()] }));
     expect((await new HttpAiBackend('/ai/', bare.fetcher).makeQuestions({ pages: SLIDES, count: 1 })).usage).toEqual([]);
+  });
+
+  it('gradeMany gives the grades with what marking them cost', async () => {
+    const said = [{ ...usage[0], kind: 'mark', model: 'claude-sonnet-5-5' }];
+    const { fetcher } = fakeFetch(() => json(200, { marks: [{ mark: 1, feedback: 'Yes.' }], usage: said }));
+    const items = [{ question: 'What is a covalent bond?', points: ['share'], answer: 'They share.', page: 21 }];
+    expect(await new HttpAiBackend('/ai/', fetcher).gradeMany({ slides: SLIDES, items })).toEqual({ grades: [{ mark: 1, outOf: 1, feedback: 'Yes.' }], usage: said });
   });
 
   it('readPage gives only the checked fields: the model, the reading and the usage, a bad entry left out', async () => {

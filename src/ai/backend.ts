@@ -102,6 +102,12 @@ export interface Grade {
   feedback: string;
 }
 
+/** A quiz's short answers marked (gradeMany): one grade per item, in order, and what marking them cost (#208). */
+export interface GradeManyResult {
+  grades: Grade[];
+  usage: HelperUsage[];
+}
+
 /**
  * Ask Claude about a question (#207; DESIGN "The black box", section 8), as sent to the helper's chat job: exactly these
  * fields (helper/chat.mjs refuses any other). The question as stored, the student's answer, the text and readings of
@@ -168,7 +174,7 @@ export interface AiBackend {
   makeWrittenQuestions(request: WrittenRequest, signal?: AbortSignal): Promise<WrittenQuestion[]>;
   gradeAnswer(request: GradeRequest, signal?: AbortSignal): Promise<Grade>;
   /** A quiz's short answers in one request (#121): one Grade per item, in order, or an error (never a guess). */
-  gradeMany(request: GradeManyRequest, signal?: AbortSignal): Promise<Grade[]>;
+  gradeMany(request: GradeManyRequest, signal?: AbortSignal): Promise<GradeManyResult>;
   /** Ask Claude (#207): one turn of the chat about a question. Never touches the learner model: it's only a reply. */
   chat(request: ChatRequest, signal?: AbortSignal): Promise<ChatResult>;
   /** Reads one page now (#175): a page the batch hasn't read yet. */

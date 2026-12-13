@@ -5,7 +5,7 @@
 // When the Access sign-in has lapsed, Access answers with a redirect to its sign-in page (on
 // another site). We never follow it (`redirect: 'manual'`): the fetch sees an "opaque redirect",
 // and we say 'signed-out' so the screen can open signInUrl() in a window for the user.
-import { AiError, type AiBackend, type AiStatus, type ChatRequest, type ChatResult, type GradeManyRequest, type GradeRequest, type MadeQuestionsResult, type MakeQuestionsRequest, type MapTopicsRequest, type MapTopicsResult, type PageReadingResult, type ReadPageRequest, type WrittenRequest } from './backend';
+import { AiError, type AiBackend, type AiStatus, type ChatRequest, type ChatResult, type GradeManyRequest, type GradeManyResult, type GradeRequest, type MadeQuestionsResult, type MakeQuestionsRequest, type MapTopicsRequest, type MapTopicsResult, type PageReadingResult, type ReadPageRequest, type WrittenRequest } from './backend';
 import { checkGrade, checkGradeMany, checkQuestions, checkText, checkTopicMap, checkWritten } from './check';
 import { readUsage } from './usage';
 
@@ -63,8 +63,9 @@ export class HttpAiBackend implements AiBackend {
     return checkGrade(await this.post('grade', request, signal), request.points.length);
   }
 
-  async gradeMany(request: GradeManyRequest, signal?: AbortSignal) {
-    return checkGradeMany(await this.post('grade-many', request, signal), request.items.map((i) => i.points.length));
+  async gradeMany(request: GradeManyRequest, signal?: AbortSignal): Promise<GradeManyResult> {
+    const reply = await this.post('grade-many', request, signal);
+    return { grades: checkGradeMany(reply, request.items.map((i) => i.points.length)), usage: readUsage((reply as { usage?: unknown }).usage) };
   }
 
   async chat(request: ChatRequest, signal?: AbortSignal): Promise<ChatResult> {
