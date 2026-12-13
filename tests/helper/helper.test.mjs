@@ -923,3 +923,41 @@ describe('pictures: a box for Explain and Ask, a page read now (#175)', () => {
     expect((await post('questions', { pages: SLIDES, count: 1, pad: big })).status).toBe(413);
   });
 });
+
+describe('mapping a class into topics (#203)', () => {
+  const modelOf = (c) => c.argv[c.argv.indexOf('--model') + 1];
+  const file = { id: 'file-1', title: 'Week 1 Acids', pages: [{ page: 1, text: 'Acids donate protons' }, { page: 2, text: 'Bases accept them' }] };
+  const existing = [{ id: 't-acid', name: 'Acids', summary: 'Proton donors.', position: 0, positionHint: 'Week 1', difficulty: 0.3, sources: [{ fileId: 'file-1', page: 1 }] }];
+
+  it('answers with the next topic map: real ids back, Sonnet asked, on its own longer time limit', async () => {
+    const topics = [{ key: 'T1' }, { key: 'N1', name: 'Bases', summary: 'Proton acceptors.', hint: 'Week 1', difficulty: 0.4, sources: [{ file: 'F1', pages: [2] }] }];
+    await start([{ result: JSON.stringify({ topics }) }]);
+    const res = await post('map', { mode: 'full', files: [file], existing });
+    expect(res.status).toBe(200);
+    const map = await res.json();
+    expect(map.topics.map((t) => t.id)).toEqual(['t-acid', expect.stringMatching(/^[0-9a-f-]{36}$/)]);
+    expect(map.topics[1]).toMatchObject({ name: 'Bases', sources: [{ fileId: 'file-1', page: 2 }], position: 1 });
+    expect(map).toMatchObject({ mode: 'full', retired: [], fileIds: ['file-1'] });
+    // The job's own model, even though this helper's default is Opus; the prompt never carries the real ids
+    expect(calls().map(modelOf)).toEqual(['claude-sonnet-5-5']);
+    expect(calls()[0].stdin).not.toContain('"file-1"');
+  });
+
+  it('asks once more when the reply can’t be used, then gives up with 502', async () => {
+    await start([{ result: '{"topics": []}' }, { result: '{"topics": [{"key": "T7"}]}' }]);
+    expect((await post('map', { mode: 'full', files: [file], existing })).status).toBe(502);
+    expect(calls()).toHaveLength(2);
+  });
+
+  it('refuses a bad request before Claude runs, and takes a whole class past the usual size', async () => {
+    await start([{ result: JSON.stringify({ topics: [{ key: 'N1', name: 'A', summary: 'B', sources: [{ file: 'F1', pages: [1] }] }] }) }]);
+    expect((await post('map', { mode: 'sometimes', files: [file] })).status).toBe(400);
+    expect(calls()).toEqual([]);
+    const pages = Array.from({ length: 200 }, (_, i) => ({ page: i + 1, text: 'word '.repeat(1_000) }));
+    const body = { mode: 'full', files: [{ id: 'file-big', title: 'The whole term', pages }] };
+    expect(JSON.stringify(body).length).toBeGreaterThan(MAX_BODY);
+    expect((await post('map', body)).status).toBe(200);
+    // What Claude read was cut to the budget, not the 1 MB sent
+    expect(calls()[0].stdin.length).toBeLessThan(400_000);
+  });
+});

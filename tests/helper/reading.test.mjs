@@ -103,3 +103,27 @@ describe('the reading round', () => {
     await expect(round([]).run({ pages: [page(1)], person: 'person9', cache: new Map() })).rejects.toThrow(/Nobody/);
   });
 });
+
+describe('quick reading (#203: at upload, Haiku only)', () => {
+  it('never asks Sonnet, even for hard content', async () => {
+    const r = round([{ result: reading(['chemistry']) }]);
+    const out = await r.run({ pages: [page(1)], person: 'person2', cache: new Map(), reading: 'quick' });
+    expect(calls().map(modelOf)).toEqual(['claude-haiku-5-5']);
+    expect(out.output.readings[0]).toMatchObject({ model: 'claude-haiku-5-5', reading: { kinds: ['chemistry'] } });
+  });
+
+  it('is read again by Sonnet when a full reading is asked for later and the page needs it', async () => {
+    const cache = new Map();
+    await round([{ result: reading(['chemistry']) }, { result: reading(['diagram']) }]).run({ pages: [page(1), page(2)], person: 'person2', cache, reading: 'quick' });
+    expect(calls()).toHaveLength(2);
+    rmSync(join(dir, 'calls.jsonl'));
+    // Full: page 1 (chemistry, read by Haiku only) goes to Haiku then Sonnet again; page 2 (a diagram) is kept
+    const out = await round([{ result: reading(['chemistry']) }, { result: reading(['chemistry']) }]).run({ pages: [page(1), page(2)], person: 'person2', cache, reading: 'full' });
+    expect(calls().map(modelOf)).toEqual(['claude-haiku-5-5', 'claude-sonnet-5-5']);
+    expect(out.output.readings.map((x) => x.model)).toEqual(['claude-sonnet-5-5', 'claude-haiku-5-5']);
+    // And now it's Sonnet's, it stays
+    rmSync(join(dir, 'calls.jsonl'));
+    await round([]).run({ pages: [page(1)], person: 'person2', cache, reading: 'full' });
+    expect(calls()).toEqual([]);
+  });
+});

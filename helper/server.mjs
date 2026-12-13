@@ -15,12 +15,13 @@
 //   HELPER_BATCH_DELAY_MS   how long a simulated batch takes to come round, 1800000 (30 minutes, default)
 //   HELPER_BATCH_MARGIN_MS  how long before "needed by" work must be done, 7200000 (2 hours, default)
 //   HELPER_DAILY_PAGES      pages of background work per person per day, 300 (default)
+//   HELPER_DAILY_MAPS       topic mappings in the background per person per day, 30 (default, #203)
 import { createServer } from 'node:http';
 import { accessChecker } from './access.mjs';
 import { createHelper, peopleFromEnv } from './app.mjs';
 import { runClaude } from './claude.mjs';
 import { createQueue } from './queue.mjs';
-import { questionRounds, readingRound } from './rounds.mjs';
+import { mapRound, questionRounds, readingRound } from './rounds.mjs';
 
 const env = process.env;
 const people = peopleFromEnv(env);
@@ -37,6 +38,8 @@ const queue =
         delayMs: Number(env.HELPER_BATCH_DELAY_MS ?? 1_800_000),
         marginMs: Number(env.HELPER_BATCH_MARGIN_MS ?? 7_200_000),
         dailyPages: Number(env.HELPER_DAILY_PAGES ?? 300),
+        mapRounds: [mapRound({ people, run: runClaude, timeoutMs, log })],
+        dailyMaps: Number(env.HELPER_DAILY_MAPS ?? 30),
         log,
       });
 if (queue) setInterval(() => void queue.tick().catch((err) => log({ work: 'tick failed', error: err?.name ?? 'unknown' })), 30_000).unref();

@@ -140,6 +140,20 @@ existing map and told to reuse ids for the same topics. When ids do change, the 
   or a full re-map found it matched nothing. Its answers stop counting.
 - **Old ids are never reused.** Attempts keep the ids they were answered under, and the lineage resolves them to
   today's topics.
+- **Drop** (#203): a topic left with no pages in the class's files (its file was deleted), or one a full re-map finds
+  no longer matches anything, is retired with no replacement; its old answers stop counting.
+
+How the job works (#203, `helper/mapping.mjs`): Claude sees files as F1, F2… and topics as T1, T2…, never real ids, and
+names new topics N1, N2…; the helper translates the reply back and gives new topics their UUIDs, so the device gets a
+map it can check and save. **Incremental** adds and merges only (it doesn't see an existing topic's pages, so it can't
+split one); **full** may also rename, split and drop. An existing topic the reply leaves out stays where it was, so a
+forgetful reply never loses progress. A whole class goes in one request: each page's text is cut to an equal share of a
+300,000-character budget (200 to 1,500 characters a page), enough to tell topics apart. Mapping is one **Sonnet**
+request per upload (it decides lineage). With an account it runs in the background as **map work** on the helper's
+queue (`kind: "map"` on `POST /ai/work`), sealed like every background result, counted against its own daily limit
+(30 a person, `HELPER_DAILY_MAPS`) rather than pages; without one, the app asks `POST /ai/map` while it's open. The
+upload's picture pages are read first as **quick** reading work (`reading: "quick"`: Haiku only); a later full reading
+of the same page (near the frontier) asks Sonnet when Haiku's reading says it needs it.
 
 ### 2. Practice sets (AI, per topic)
 

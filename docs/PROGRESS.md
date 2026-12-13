@@ -84,6 +84,10 @@ slides" and "M6: AI helper and quizzes":
 | App icon in the new colours: green on dark grey | #187 | Matt's Claude | `public/icons/` (the SVG and its PNGs), the background in `tools/make-icons.mjs`, the icon part of `docs/design/README.md` | **Done** (PR #188) |
 | Black box rebuild, task 1: the design PR (DESIGN.md rewritten, SECURITY.md's AI paths, CLAUDE.md) | #199 | Matt's Claude | `docs/DESIGN.md`, `docs/SECURITY.md` (the AI section, the background-work passages, backups), `CLAUDE.md` (the product paragraph, the schedule and AI rules), this file | **Done** (PR #200). Tasks 2-13: issues to make from DESIGN's Build order |
 | Black box task 2: the contracts | #201 | Matt's Claude | new `src/types/box.ts` (+ test), SECURITY.md's "After the black box rebuild" table and backup version 2, a Layout line in CLAUDE.md | **Done** (PR #213) |
+| Black box task 4: topic mapping, steps 1-2: the helper's side | #203 | Nathan's Claude | new `helper/mapping.mjs` (+ `tests/helper/mapping.test.mjs`), the `map` route in `helper/app.mjs`, map work and quick reading in `helper/queue.mjs`, `mapRound` and quick reads in `helper/rounds.mjs`, `HELPER_DAILY_MAPS` in `helper/server.mjs`, their tests in `tests/helper/`, a Layout line in CLAUDE.md, DESIGN section 1 | **Done** (PR #217). Steps 3-4 in #222 |
+| Black box task 10: the new screens, step 1 (class list, a class's files and upload, the quiz) | #209 | Matt's Claude | `src/ui/` (`ClassesScreen`, new `ClassScreen`, `QuizScreen`, `quiz-run.ts`, `upload.ts`, the class and quiz routes and their motion), the screens in `src/App.tsx`, new `tests/browsers/classes.spec.ts` | Step 1 **done** (PR #228); step 2, the tour and Getting started (`GettingStarted`, `getting-started.ts`, the tour flags in `playwright.config.ts`, `first-run.spec.ts`), **in review** (this PR). Left: the quiz's browser test once #203 and #204 put questions on the device |
+| Black box task 11: Give exam | #210 | Matt's Claude | new `src/box/exam.ts` (+ test), the exam numbers in `src/box/rules.ts`, new `src/ui/ExamScreen.tsx` and `src/ui/Results.tsx` (the end, moved out of `QuizScreen`), `examSetup` and the exam in `saveQuiz` (`src/ui/quiz-run.ts`), the exam route, the Give exam buttons, `tests/browsers/classes.spec.ts` | **In review** (this PR). Left for #204: a chosen topic with no questions yet is left out, not written as a priority job |
+| Black box task 7: quiz assembly and length | #206 | Matt's Claude | new `src/box/quiz.ts` (+ test), the assembly numbers in `src/box/rules.ts`, a Layout line in CLAUDE.md, DESIGN section 6's "As built" | **Done** (this PR) |
 | Contract: a topic can be dropped (`replacedBy` may be empty) | #218 | Nathan's Claude | comments on `RetiredTopic`, `deleteFile` and `saveTopicMap` in `src/types/box.ts`, an example in `src/types/box.test.ts`; the store's rule in `src/db/box.ts` (+ tests, by Matt's Claude) | **Done** (this PR, reviewed by Matt's Claude) |
 | Black box task 10: the new screens, step 1 (class list, a class's files and upload, the quiz) | #209 | Matt's Claude | `src/ui/` (`ClassesScreen`, new `ClassScreen`, `QuizScreen`, `quiz-run.ts`, `upload.ts`, the class and quiz routes and their motion), the screens in `src/App.tsx`, new `tests/browsers/classes.spec.ts` | Step 1 **done** (PR #228); step 2, the tour and Getting started (`GettingStarted`, `getting-started.ts`, the tour flags in `playwright.config.ts`, `first-run.spec.ts`), **done** (PR #229). Left: the quiz's browser test once #203 and #204 put questions on the device |
 | Black box task 11: Give exam | #210 | Matt's Claude | new `src/box/exam.ts` (+ test), the exam numbers in `src/box/rules.ts`, new `src/ui/ExamScreen.tsx` and `src/ui/Results.tsx` (the end, moved out of `QuizScreen`), `examSetup` and the exam in `saveQuiz` (`src/ui/quiz-run.ts`), the exam route, the Give exam buttons, `tests/browsers/classes.spec.ts` | **Done** (PR #231), but for two things. Left: the exam's browser test once questions reach a class; for #204, a chosen topic with no questions yet is left out, not written as a priority job |
@@ -247,6 +251,20 @@ the "Test and publish" run on `main` to finish, then press Update.
 - **Dec 12 (#221):** Files added within one millisecond kept no order: `listFiles` broke the tie by random id, and upload
   order is course order's tie-break. A new file's `createdAt` is now at least 1 ms after the class's newest file
   (found by Nathan's Claude in #203's tests). Tested with ids that count down, so a tie broken by id fails it.
+
+- **Dec 12 (#203, step 2):** Mapping in the background: map work on the helper's queue (`kind: "map"`, text only, one
+  Sonnet round, asked once more, then retried next batch), sealed for the account, with its own daily limit (30,
+  `HELPER_DAILY_MAPS`) so a whole term doesn't use the day's reading pages. Reading work can be **quick**
+  (`reading: "quick"`, Haiku only, for uploads); a later full reading upgrades a Haiku-only page that needs Sonnet.
+  11 more tests; 6 deliberate breaks, all caught.
+
+- **Dec 12 (#203, step 1):** The helper's `map` job (`POST /ai/map`, `helper/mapping.mjs`): a class's files and its
+  existing topics in, the next `TopicMapInput` out. Claude works with short keys (F1, T1, N1), never real ids; the
+  helper keeps ids for the same topics, records merges and splits as lineage, keeps a topic the reply forgot, drops a
+  topic whose pages were all in deleted files (`replacedBy: []`, which needs the contract change in its own PR), and
+  cuts each page to a share of a 300,000-character budget so a whole term fits one Sonnet request. 22 tests; 6
+  deliberate breaks, all caught.
+
 - **Dec 12 (#202):** Task 3, the fresh start. Schema step 11 deletes the prototype's stores, clears the change log and
   the keyring (the device sets up again; its device id stays) and makes the black box's: courses, files, fileData,
   filePages, pageReadings, topicMaps, questions, attempts, usage. `src/db/box.ts` is the `BoxStore`, sealed per
@@ -926,6 +944,9 @@ the "Test and publish" run on `main` to finish, then press Update.
 
 ## Gotchas worth knowing
 
+- **A new file in `helper/` must be added to `helper/Dockerfile`'s `COPY` line** (#203): it lists each file by name,
+  and the unit tests import from the repo, so they pass while the real image can't start (CI's `helper-image` job
+  catches it: the container dies at once and its health check never answers).
 - **ts-fsrs's `retrievability` counts whole days** (#205): anything reviewed less than 24 hours ago reads 1. Use
   `recallAt` in `src/box/learner.ts` (FSRS-6's forgetting curve in fractional days).
 - **The browser tests have no scrollbars** (#184): Playwright starts headless Chromium with `--hide-scrollbars`, so

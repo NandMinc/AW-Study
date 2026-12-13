@@ -136,7 +136,8 @@ TypeScript, React 19, Vite 8 (with vite-plugin-pwa), Vitest, Playwright. Node 24
 - `helper/`: the AI helper (milestone 6), its own image `ghcr.io/nandminc/aw-study-ai`: a Node
   server (its own modules only) that checks the Cloudflare Access token, picks the person's own
   Claude Code token and runs `claude -p` with no tools (`helper/claude.mjs`). Tests in
-  `tests/helper/` with a fake `claude`; never a real token in tests or CI.
+  `tests/helper/` with a fake `claude`; never a real token in tests or CI. `helper/mapping.mjs` (#203): the `map` job
+  (`POST /ai/map`), a class's files into its next topic map with stable ids and lineage.
 - `sync/` (#95): the sync server, its own image `ghcr.io/nandminc/aw-study-sync` (Node's own modules, `node:sqlite`), at `/api/`:
   Google sign-in (`google.mjs`), accounts and sessions (`app.mjs`, `db.mjs`, numbered schema steps). Tests in `tests/sync/`
   with a fake Google; never real Google credentials in tests or CI. The app's side is `src/sync/` (Settings' Account box).

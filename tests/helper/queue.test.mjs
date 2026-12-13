@@ -286,3 +286,81 @@ describe('validateWork', () => {
     expect(() => validateWork(b)).toThrow(WorkError);
   });
 });
+
+describe('map work (#203)', () => {
+  const b64 = (bytes) => Buffer.from(bytes).toString('base64url');
+  const map = { mode: 'full', files: [{ id: 'file-1', title: 'Week 1', pages: [{ page: 1, text: 'Acids' }] }] };
+  const body = (extra = {}) => ({ kind: 'map', id: 'map-1', accountId: 'acc1', publicKey: b64(publicKey), neededBy: null, map, ...extra });
+  /** A map round that records what it was given and answers with a made-up map. */
+  const mapRounds = (fail = 0) => [
+    {
+      name: 'map',
+      run: async ({ map: input, person, pages }) => {
+        calls.push({ name: 'map', person, at: t, mode: input.mode, pages });
+        if (fail-- > 0) throw new Error('flaky');
+        return { done: true, output: { map: { mode: input.mode, topics: ['…'], retired: [], fileIds: ['file-1'] } } };
+      },
+    },
+  ];
+
+  it('is checked: the common fields, then the map request as /ai/map checks it', () => {
+    const w = validateWork(body());
+    expect(w).toMatchObject({ kind: 'map', id: 'map-1', pages: [], reading: 'full', map: { mode: 'full', present: ['file-1'] } });
+    expect(() => validateWork(body({ map: { ...map, mode: 'sometimes' } }))).toThrow(/map: mode/);
+    expect(() => validateWork(body({ map: undefined }))).toThrow(WorkError);
+    expect(() => validateWork(body({ id: 'has space' }))).toThrow(WorkError);
+    expect(() => validateWork(body({ kind: 'questions' }))).toThrow(/kind/);
+  });
+
+  it('runs its own rounds after a batch and seals the map for the account', async () => {
+    const q = queue({ mapRounds: mapRounds() });
+    expect(q.submit('nathan', validateWork(body()))).toMatchObject({ state: 'waiting', round: 'map' });
+    await at(T0 + HOUR, q);
+    expect(calls).toEqual([{ name: 'map', person: 'nathan', at: T0 + HOUR, mode: 'full', pages: [] }]);
+    expect(await opened(q, 'nathan', 'map-1')).toEqual({ map: { mode: 'full', topics: ['…'], retired: [], fileIds: ['file-1'] } });
+  });
+
+  it('is tried again in the next batch when the round fails', async () => {
+    const q = queue({ mapRounds: mapRounds(1) });
+    q.submit('nathan', validateWork(body()));
+    await at(T0 + HOUR, q);
+    expect(q.get('nathan', 'map-1')).toMatchObject({ state: 'waiting', round: 'map' });
+    await at(T0 + 2 * HOUR, q);
+    expect(q.get('nathan', 'map-1')).toMatchObject({ state: 'done' });
+  });
+
+  it('counts against its own daily limit, not pages: past it, the next day', async () => {
+    const q = queue({ mapRounds: mapRounds(), dailyMaps: 2, dailyPages: 3 });
+    const day = (id) => q.submit('nathan', validateWork(body({ id }))).day;
+    expect([day('m1'), day('m2'), day('m3')]).toEqual(['2026-11-26', '2026-11-26', '2026-11-27']);
+    // Pages are untouched: a whole day's pages still fit today
+    expect(q.submit('nathan', work('pages', 3)).day).toBe('2026-11-26');
+    // Another person has their own
+    expect(q.submit('matt', validateWork(body({ id: 'm1' }))).day).toBe('2026-11-26');
+  });
+
+  it('is refused while the helper has no map rounds', () => {
+    const q = queue();
+    expect(() => q.submit('nathan', validateWork(body()))).toThrow(expect.objectContaining({ status: 501 }));
+  });
+});
+
+describe('reading work: quick or full', () => {
+  const b64 = (bytes) => Buffer.from(bytes).toString('base64url');
+  const body = (extra = {}) => ({ id: 'job-1', accountId: 'acc1', publicKey: b64(publicKey), pages: [{ page: 1, fp: fp(1), text: 'x', image: b64(PNG) }], ...extra });
+
+  it('is full by default; quick when asked; anything else refused', async () => {
+    expect(validateWork(body())).toMatchObject({ kind: 'pages', reading: 'full' });
+    expect(validateWork(body({ reading: 'quick' })).reading).toBe('quick');
+    expect(() => validateWork(body({ reading: 'fast' }))).toThrow(WorkError);
+  });
+
+  it('passes the choice to each round', async () => {
+    const seen = [];
+    const q = queue({ rounds: [{ name: 'read', run: async ({ reading }) => (seen.push(reading), { done: true, output: null }) }] });
+    q.submit('nathan', validateWork(body({ reading: 'quick' })));
+    q.submit('nathan', validateWork(body({ id: 'job-2' })));
+    await at(T0 + HOUR, q);
+    expect(seen).toEqual(['quick', 'full']);
+  });
+});
