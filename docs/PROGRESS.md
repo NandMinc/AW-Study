@@ -204,6 +204,9 @@ the "Test and publish" run on `main` to finish, then press Update.
 
 ## Log (newest first)
 
+- **Dec 13 (#235):** PowerPoint stays on DESIGN's file types list, with how it would be read (text on the device from the
+  `.pptx`'s XML, its pictures to Haiku) and why the AI doesn't read whole files. Nothing new is built until the
+  prototype works (Matt).
 - **Dec 13 (#209, step 3; #210):** The AI work is wired into the screens (new `src/ui/ai-work.ts`): adding or deleting
   files maps the class and writes its sets, a saved quiz or exam writes what comes next, and Give exam's picker can ask
   for questions for its topics that have none (`forExam`). All in the background; the class shows a failure with Try
