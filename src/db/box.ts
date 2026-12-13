@@ -468,8 +468,14 @@ export function boxMethods(ctx: StoreContext): BoxStore {
           if (!current.has(old) && !retiredNow.has(old)) throw invalid(`Topic ${old} disappeared without being retired: its answers would be lost.`);
         }
         const known = (x: string) => current.has(x) || wasRetired.has(x) || retiredNow.has(x);
+        // A topic retired with nothing in its place is dropped (#218): only once none of its pages are left in the
+        // class's files (a deleted file), or by a full re-map that found it matched nothing
+        const before = new Map(previous?.topics.map((t) => [t.id, t]) ?? []);
+        const stillThere = (s: PageRef) => (pagesOf.get(s.fileId) ?? 0) >= s.page;
         for (const r of retiredNow.values()) {
-          if (r.replacedBy.length === 0) throw invalid(`Retired topic ${r.id} must say what replaced it.`);
+          if (r.replacedBy.length === 0 && input.mode !== 'full' && before.get(r.id)!.sources.some(stillThere)) {
+            throw invalid(`Retired topic ${r.id} still has pages in this class’s files: say what replaced it.`);
+          }
           if (!r.replacedBy.every(known)) throw invalid(`Retired topic ${r.id} was replaced by a topic that doesn’t exist.`);
         }
         // Lineage names retired topics: retired by this mapping, or by an earlier one (a topic keeps its lineage)
