@@ -19,7 +19,7 @@ import { keyedFingerprint, openResult } from '../lib/results-key';
 import type { MapMode } from '../types/box';
 import { CryptoError, type EncryptedRecord, type ResultsKey, type SealedResult } from '../types/crypto';
 import type { MadeQuestion } from './backend';
-import { buildMapRequest, getMapMode } from './map-class';
+import { buildMapRequest, dropDeleted, getMapMode } from './map-class';
 import { drawHardPages, practiceNeeds, practiceRequest, topicPages, toQuestionInputs, withPictures } from './practice';
 import { readUsage, usageRecords } from './usage';
 
@@ -155,6 +155,7 @@ export async function queueMapping(store: StudyStore, courseId: string, options:
   const fetcher = options.fetcher ?? fetch;
   const now = (options.now ?? (() => new Date()))();
   if (!(await store.getSyncState())) return null;
+  await dropDeleted(store, courseId); // on the device, now: no AI needed to take pages away
   const state = await store.getWorkState();
   if (mappingOut(state, courseId)) return null;
   const key = await ensureResultsKey(store, fetcher);

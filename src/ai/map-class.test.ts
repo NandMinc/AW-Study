@@ -7,7 +7,7 @@ import { fakePdf, testPages } from '../db/test-helpers';
 import type { Course, TopicMapInput } from '../types/box';
 import { AiError } from './backend';
 import { FakeAiBackend } from './fake';
-import { buildMapRequest, getMapMode, MAP_MODE_KEY, mapClass, pageText, setMapMode } from './map-class';
+import { buildMapRequest, dropDeleted, getMapMode, MAP_MODE_KEY, mapClass, pageText, setMapMode } from './map-class';
 
 const NOW = () => new Date('2026-12-12T21:00:00Z');
 let n = 0;
@@ -119,5 +119,40 @@ describe('the mapping mode (a developer setting on this device)', () => {
     kept.set(MAP_MODE_KEY, 'sometimes');
     expect(getMapMode(storage)).toBe('incremental');
     expect(getMapMode(null)).toBe('incremental');
+  });
+});
+
+describe('after a file is deleted (#218)', () => {
+  it('drops its topics on the device, with no AI: retired with no replacement, the other topics untouched', async () => {
+    const week1 = await upload('Week 1.pdf');
+    const week2 = await upload('Week 2.pdf');
+    await mapClass(store, ai, course.id, { mode: 'incremental' });
+    const [t1, t2] = (await store.getTopicMap(course.id))!.topics;
+    expect(await dropDeleted(store, course.id)).toBeNull(); // nothing deleted: nothing to do
+    await store.deleteFile(week1.id);
+    const calls = ai.calls.length;
+    const outcome = await mapClass(store, ai, course.id, { mode: 'incremental' });
+    expect(ai.calls.length).toBe(calls); // nothing new to read, so the AI isn't asked
+    expect(outcome).toMatchObject({ mapped: { version: 2, mode: 'incremental', fileIds: [week2.id] } });
+    const map = (await store.getTopicMap(course.id))!;
+    expect(map.topics).toEqual([t2]);
+    expect(map.retired).toEqual([expect.objectContaining({ id: t1!.id, name: t1!.name, replacedBy: [] })]);
+  });
+
+  it('a topic with pages in a file that’s left keeps them; the next upload’s mapping never sees the deleted pages', async () => {
+    const week1 = await upload('Week 1.pdf');
+    const week2 = await upload('Week 2.pdf');
+    await mapClass(store, ai, course.id, { mode: 'incremental' });
+    // One topic over both files, as a mapping might make it
+    const both = (await store.getTopicMap(course.id))!.topics;
+    const merged = { ...both[0]!, sources: [...both[0]!.sources, ...both[1]!.sources] };
+    await store.saveTopicMap(course.id, { mode: 'full', topics: [merged], retired: [{ id: both[1]!.id, name: both[1]!.name, replacedBy: [merged.id] }], fileIds: [week1.id, week2.id] });
+    await store.deleteFile(week1.id);
+    await upload('Week 3.pdf');
+    await mapClass(store, ai, course.id, { mode: 'incremental' });
+    const sent = mapCalls().at(-1)!;
+    expect(sent.existing.map((t) => t.id)).toEqual([merged.id]);
+    expect(sent.existing[0]!.sources.every((s) => s.fileId === week2.id)).toBe(true);
+    expect(sent.present).not.toContain(week1.id);
   });
 });
