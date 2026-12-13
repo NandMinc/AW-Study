@@ -26,6 +26,16 @@ describe('pageMotion', () => {
     expect(pageMotion(cls, { name: 'class', courseId: 'c2' })).toBe('fade');
   });
 
+  it('into the developer panel from Settings, and a class’s debug view from it, goes forward (#211)', () => {
+    const developer: Route = { name: 'developer' };
+    const debug: Route = { name: 'debug', courseId: 'c1' };
+    expect(pageMotion(settings, developer)).toBe('forward');
+    expect(pageMotion(developer, debug)).toBe('forward');
+    expect(pageMotion(debug, developer)).toBe('back');
+    expect(pageMotion(developer, settings)).toBe('back');
+    expect(pageMotion(debug, { name: 'class', courseId: 'c1' })).toBe('fade');
+  });
+
   it('anything else fades; the same screen doesn’t move', () => {
     expect(pageMotion(classes, missing)).toBe('fade');
     expect(pageMotion(classes, classes)).toBeNull();

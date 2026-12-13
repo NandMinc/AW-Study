@@ -16,6 +16,7 @@ import { newRecoveryKey, wrapWithPasskey, wrapWithPassphrase, wrapWithRecoveryKe
 import { createPasskey } from '../lib/passkey';
 import type { Keyring } from '../types/crypto';
 import { ConfirmDialog } from './ConfirmDialog';
+import { devOn } from './dev';
 import { hasPassphrase, passkeyEntries, passphraseProblem, unlockMessage } from './keys';
 import {
   guessDeviceLabel,
@@ -162,6 +163,12 @@ export function SettingsScreen({ onLock, onReplaced = () => {} }: { onLock: () =
       <ThisDevice onLock={onLock} initial={{ value: first.remembered }} />
 
       <BugButtonSetting />
+
+      {devOn() && (
+        <p>
+          <a href={href({ name: 'developer' })}>Developer</a> <span className="muted small">(inside the black box, on this device only)</span>
+        </p>
+      )}
 
       <h3>Help</h3>
       <p>

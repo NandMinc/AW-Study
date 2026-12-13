@@ -14,6 +14,8 @@ export function pageKey(route: Route): string {
 
 /** How deep a screen is: the class list, then a class, then its quiz. */
 const DEPTH: Partial<Record<Route['name'], number>> = { classes: 0, class: 1, quiz: 2, exam: 2 };
+/** The developer panel opens from Settings, and a class's debug view from the panel (#211). */
+const DEV_DEPTH: Partial<Record<Route['name'], number>> = { settings: 0, developer: 1, debug: 2 };
 
 /** How the screen for `to` comes in after `from`, or null when it's the same screen. */
 export function pageMotion(from: Route, to: Route): PageMotion | null {
@@ -21,8 +23,10 @@ export function pageMotion(from: Route, to: Route): PageMotion | null {
   const a = MAIN_ORDER.indexOf(from.name as (typeof MAIN_ORDER)[number]);
   const b = MAIN_ORDER.indexOf(to.name as (typeof MAIN_ORDER)[number]);
   if (a >= 0 && b >= 0) return b > a ? 'forward' : 'back';
-  const da = DEPTH[from.name];
-  const db = DEPTH[to.name];
-  if (da !== undefined && db !== undefined && da !== db) return db > da ? 'forward' : 'back';
+  for (const depth of [DEPTH, DEV_DEPTH]) {
+    const da = depth[from.name];
+    const db = depth[to.name];
+    if (da !== undefined && db !== undefined && da !== db) return db > da ? 'forward' : 'back';
+  }
   return 'fade';
 }

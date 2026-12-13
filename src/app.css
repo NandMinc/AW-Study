@@ -1480,3 +1480,30 @@ a:focus-visible {
   color: var(--muted);
   font-size: 0.875rem;
 }
+
+/* --- Developer panel (#211): plain tables of the box's state --- */
+
+.dev-table {
+  border-collapse: collapse;
+  width: 100%;
+  font-size: 0.85rem;
+  display: block;
+  overflow-x: auto;
+}
+
+.dev-table th,
+.dev-table td {
+  border-bottom: 1px solid var(--border);
+  padding: 0.3rem 0.5rem;
+  text-align: left;
+  vertical-align: top;
+}
+
+.dev-table thead th {
+  color: var(--muted);
+  font-weight: 500;
+}
+
+.dev-id {
+  word-break: break-all;
+}
