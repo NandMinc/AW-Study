@@ -136,6 +136,8 @@ existing map and told to reuse ids for the same topics. When ids do change, the 
 
 - **Merge:** the merged topic records both source ids; its state is the weaker of the two sources' states.
 - **Split:** each new topic records the id it came from and starts with a copy of that topic's state.
+- **Drop (#218):** a topic retired with nothing in its place: its pages all left the class's files (a deleted file),
+  or a full re-map found it matched nothing. Its answers stop counting.
 - **Old ids are never reused.** Attempts keep the ids they were answered under, and the lineage resolves them to
   today's topics.
 
