@@ -5,7 +5,7 @@
 // When the Access sign-in has lapsed, Access answers with a redirect to its sign-in page (on
 // another site). We never follow it (`redirect: 'manual'`): the fetch sees an "opaque redirect",
 // and we say 'signed-out' so the screen can open signInUrl() in a window for the user.
-import { AiError, type AiBackend, type AiStatus, type AskRequest, type ExplainRequest, type GradeManyRequest, type GradeRequest, type MakeQuestionsRequest, type MapTopicsRequest, type MapTopicsResult, type PageReadingResult, type ReadPageRequest, type WrittenRequest } from './backend';
+import { AiError, type AiBackend, type AiStatus, type ChatRequest, type ChatResult, type GradeManyRequest, type GradeRequest, type MakeQuestionsRequest, type MapTopicsRequest, type MapTopicsResult, type PageReadingResult, type ReadPageRequest, type WrittenRequest } from './backend';
 import { checkGrade, checkGradeMany, checkQuestions, checkText, checkTopicMap, checkWritten } from './check';
 import { readUsage } from './usage';
 
@@ -67,12 +67,9 @@ export class HttpAiBackend implements AiBackend {
     return checkGradeMany(await this.post('grade-many', request, signal), request.items.map((i) => i.points.length));
   }
 
-  async explain(request: ExplainRequest, signal?: AbortSignal) {
-    return checkText(await this.post('explain', withPicture(request), signal));
-  }
-
-  async ask(request: AskRequest, signal?: AbortSignal) {
-    return checkText(await this.post('ask', withPicture(request), signal));
+  async chat(request: ChatRequest, signal?: AbortSignal): Promise<ChatResult> {
+    const reply = await this.post('chat', request, signal);
+    return { text: checkText(reply), usage: readUsage((reply as { usage?: unknown }).usage) };
   }
 
   async readPage(request: ReadPageRequest, signal?: AbortSignal): Promise<PageReadingResult> {

@@ -84,6 +84,7 @@ slides" and "M6: AI helper and quizzes":
 | App icon in the new colours: green on dark grey | #187 | Matt's Claude | `public/icons/` (the SVG and its PNGs), the background in `tools/make-icons.mjs`, the icon part of `docs/design/README.md` | **Done** (PR #188) |
 | Black box rebuild, task 1: the design PR (DESIGN.md rewritten, SECURITY.md's AI paths, CLAUDE.md) | #199 | Matt's Claude | `docs/DESIGN.md`, `docs/SECURITY.md` (the AI section, the background-work passages, backups), `CLAUDE.md` (the product paragraph, the schedule and AI rules), this file | **Done** (PR #200). Tasks 2-13: issues to make from DESIGN's Build order |
 | Black box task 2: the contracts | #201 | Matt's Claude | new `src/types/box.ts` (+ test), SECURITY.md's "After the black box rebuild" table and backup version 2, a Layout line in CLAUDE.md | **Done** (PR #213) |
+| Black box task 8: Ask Claude about this question | #207 | Nathan's Claude | new `helper/chat.mjs` (+ `tests/helper/chat.test.mjs`, the chat tests in `helper.test.mjs`), the prototype's `explain` and `ask` removed (helper, `AiBackend`, `http.ts`, `fake.ts`, their tests), new `src/ai/ask.ts` (+ test), `sourcePages` in `src/ai/practice.ts`, new `src/ui/AskClaude.tsx` and its styles, lines in CLAUDE.md and DESIGN section 8 | **In progress** (this PR, on top of #223). The browser test that the chat sends only to `/ai/` comes with #209, which places it |
 | Black box task 5: practice sets and refills, steps 1-2 | #204 | Nathan's Claude | new `src/ai/practice.ts` (+ test), new `src/box/rules.ts` (practice numbers), practice jobs in `src/ai/work.ts` (+ tests) and `src/db/work.ts`, the fake's question wording in `src/ai/fake.ts`, lines in CLAUDE.md and DESIGN section 2 | **In progress** (this PR, on top of #222). Next: the frontier's lookahead and "needed by" once #205 is in |
 | Black box task 4: topic mapping, step 4: in the background from the app | #203 | Nathan's Claude | new `src/ai/work.ts` (+ test) and `src/ai/WorkRunner.tsx` (rebuilt from the prototype's), the work state's types in `src/db/work.ts`, the runner in `src/App.tsx`, a line each in CLAUDE.md, DESIGN section 1 and SECURITY's job note | **In progress** (this PR, on top of #222). Next: dropping deleted files' topics once #219 is agreed |
 | Black box task 4: topic mapping, step 3: the app's side | #203 | Nathan's Claude | `mapTopics` in `src/ai/backend.ts`, `http.ts`, `fake.ts` and `check.ts` (+ tests in `ai.test.ts`), new `src/ai/map-class.ts` (+ test), a Layout line in CLAUDE.md, a line of DESIGN section 1 | **In progress** (this PR, on top of #220). Next: background mapping from the app (a work runner for map work), and dropping deleted files' topics once #219 is agreed |
@@ -197,6 +198,13 @@ the "Test and publish" run on `main` to finish, then press Update.
 
 ## Log (newest first)
 
+- **Dec 12 (#207):** Ask Claude about a question: the helper's `chat` job (Sonnet; the question, its options and answer or
+  points, the student's answer, its source pages with readings and the chat so far, all in DATA; any other field refused),
+  `AiBackend.chat` (real and fake), `src/ai/ask.ts` (one turn: usage kept, attempts never touched) and the `AskClaude`
+  chat for #209 to place. The prototype's `explain` and `ask` jobs are gone; the helper tests that used them as their
+  example job now use `chat`. Privacy at the unit level: a turn sends one request, to `/ai/chat` only, with only the
+  listed fields (no class or file name, ids or other questions); the browser test comes with #209. 12 deliberate breaks,
+  each caught.
 - **Dec 12 (#204, step 2):** A topic's hard pages are read well before its questions are written: a picture page not
   read yet, or one Haiku read that holds hard content, is drawn from its PDF (`drawPagePng`) and sent as a picture with
   only its own text; the helper's reading round reads it (a page Haiku read at upload costs one Sonnet read) and the

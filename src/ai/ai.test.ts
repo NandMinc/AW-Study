@@ -1,7 +1,7 @@
 // The app's AI client (#34): requests to /ai/ on our own site only, replies checked on the device,
 // every failure turned into an error the screens can explain. A fake fetch: nothing is sent.
 import { describe, expect, it } from 'vitest';
-import { AiError, type McQuestion } from './backend';
+import { AiError, type ChatRequest, type McQuestion } from './backend';
 import { checkGradeMany, checkQuestions } from './check';
 import { FakeAiBackend } from './fake';
 import { HttpAiBackend, signInUrl } from './http';
@@ -46,6 +46,18 @@ async function codeOf(promise: Promise<unknown>): Promise<string> {
   }
 }
 
+/** One turn of Ask Claude (#207): a multiple-choice question answered wrongly. */
+const CHAT: ChatRequest = {
+  question: 'What do atoms share in a covalent bond?',
+  explanation: 'A pair of electrons.',
+  form: 'choice',
+  options: ['A pair of electrons', 'Protons', 'Neutrons', 'Nothing'],
+  answer: 0,
+  chosen: 1,
+  sources: [{ page: 1, text: 'Covalent bonds: atoms share a pair of electrons.' }],
+  turns: [{ from: 'student', text: 'Why not protons?' }],
+};
+
 describe('HttpAiBackend: requests', () => {
   it('posts each job as JSON to /ai/ on this site, with the Access cookie only for this site, never following redirects', async () => {
     const { seen, fetcher } = fakeFetch(({ url }) =>
@@ -54,9 +66,8 @@ describe('HttpAiBackend: requests', () => {
     const ai = new HttpAiBackend('/ai/', fetcher);
     await ai.makeQuestions({ pages: SLIDES, count: 1 });
     await ai.gradeAnswer({ question: 'q', points: ['a', 'b'], answer: 'a', slides: SLIDES });
-    await ai.explain({ selection: 'covalent', slides: SLIDES });
-    await ai.ask({ question: 'Why?', slides: SLIDES });
-    expect(seen.map((s) => s.url)).toEqual(['/ai/questions', '/ai/grade', '/ai/explain', '/ai/ask']);
+    await ai.chat(CHAT);
+    expect(seen.map((s) => s.url)).toEqual(['/ai/questions', '/ai/grade', '/ai/chat']);
     for (const { init } of seen) {
       expect(init.method).toBe('POST');
       expect((init.headers as Record<string, string>)['Content-Type']).toBe('application/json');
@@ -127,28 +138,28 @@ describe('HttpAiBackend: status', () => {
 
 describe('HttpAiBackend: errors', () => {
   const ai = (response: () => Response) => new HttpAiBackend('/ai/', fakeFetch(response).fetcher);
-  const explain = (backend: HttpAiBackend) => backend.explain({ selection: 'x', slides: SLIDES });
+  const turn = (backend: HttpAiBackend) => backend.chat(CHAT);
 
   it('Access’s sign-in redirect means signed out', async () => {
     const opaque = { type: 'opaqueredirect', status: 0, ok: false, headers: new Headers() } as unknown as Response;
-    expect(await codeOf(explain(ai(() => opaque)))).toBe('signed-out');
-    expect(await codeOf(explain(ai(() => new Response(null, { status: 302, headers: { location: 'https://team.cloudflareaccess.com/' } }))))).toBe(
+    expect(await codeOf(turn(ai(() => opaque)))).toBe('signed-out');
+    expect(await codeOf(turn(ai(() => new Response(null, { status: 302, headers: { location: 'https://team.cloudflareaccess.com/' } }))))).toBe(
       'signed-out',
     );
-    expect(await codeOf(explain(ai(() => json(401, { error: 'Not signed in.' }))))).toBe('signed-out');
+    expect(await codeOf(turn(ai(() => json(401, { error: 'Not signed in.' }))))).toBe('signed-out');
   });
 
   it('maps the helper’s answers to plain errors, keeping its message', async () => {
-    expect(await codeOf(explain(ai(() => json(403, { error: 'No.' }))))).toBe('not-allowed');
-    const limited = explain(ai(() => json(429, { error: 'You’ve used today’s 200 AI requests.' })));
+    expect(await codeOf(turn(ai(() => json(403, { error: 'No.' }))))).toBe('not-allowed');
+    const limited = turn(ai(() => json(429, { error: 'You’ve used today’s 200 AI requests.' })));
     await expect(limited).rejects.toThrow('today’s 200');
-    expect(await codeOf(explain(ai(() => json(429, {}))))).toBe('limit');
-    for (const status of [400, 413, 415]) expect(await codeOf(explain(ai(() => json(status, {}))))).toBe('invalid');
-    for (const status of [500, 502, 503, 504]) expect(await codeOf(explain(ai(() => json(status, {}))))).toBe('unavailable');
+    expect(await codeOf(turn(ai(() => json(429, {}))))).toBe('limit');
+    for (const status of [400, 413, 415]) expect(await codeOf(turn(ai(() => json(status, {}))))).toBe('invalid');
+    for (const status of [500, 502, 503, 504]) expect(await codeOf(turn(ai(() => json(status, {}))))).toBe('unavailable');
   });
 
   it('a 200 that isn’t JSON (e.g. an HTML page) is unusable, not trusted', async () => {
-    expect(await codeOf(explain(ai(() => new Response('<html>sign in</html>', { status: 200, headers: { 'content-type': 'text/html' } }))))).toBe(
+    expect(await codeOf(turn(ai(() => new Response('<html>sign in</html>', { status: 200, headers: { 'content-type': 'text/html' } }))))).toBe(
       'unavailable',
     );
   });
@@ -157,11 +168,11 @@ describe('HttpAiBackend: errors', () => {
     const failing = new HttpAiBackend('/ai/', (async () => {
       throw new TypeError('fetch failed');
     }) as unknown as typeof fetch);
-    expect(await codeOf(explain(failing))).toMatch(/offline|unavailable/);
+    expect(await codeOf(turn(failing))).toMatch(/offline|unavailable/);
     const aborting = new HttpAiBackend('/ai/', (async () => {
       throw new DOMException('aborted', 'AbortError');
     }) as unknown as typeof fetch);
-    expect(await codeOf(explain(aborting))).toBe('cancelled');
+    expect(await codeOf(turn(aborting))).toBe('cancelled');
   });
 });
 
@@ -199,7 +210,7 @@ describe('checking replies on the device', () => {
     const grading = new HttpAiBackend('/ai/', fakeFetch(() => json(200, { mark: 3, feedback: 'x' })).fetcher);
     expect(await codeOf(grading.gradeAnswer({ question: 'q', points: ['a', 'b'], answer: 'a', slides: SLIDES }))).toBe('unavailable');
     const empty = new HttpAiBackend('/ai/', fakeFetch(() => json(200, { text: '  ' })).fetcher);
-    expect(await codeOf(empty.ask({ question: 'q', slides: SLIDES }))).toBe('unavailable');
+    expect(await codeOf(empty.chat(CHAT))).toBe('unavailable');
   });
 });
 
@@ -211,7 +222,7 @@ describe('FakeAiBackend', () => {
     expect((await fake.gradeAnswer({ question: 'q', points: ['share', 'pair'], answer: 'They share a pair.', slides: SLIDES })).mark).toBe(2);
     expect(fake.calls.map((c) => c.job)).toEqual(['makeQuestions', 'gradeAnswer']);
     fake.failWith = 'limit';
-    expect(await codeOf(fake.explain({ selection: 'x', slides: SLIDES }))).toBe('limit');
+    expect(await codeOf(fake.chat(CHAT))).toBe('limit');
   });
 });
 

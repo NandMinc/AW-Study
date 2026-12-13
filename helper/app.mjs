@@ -1,6 +1,7 @@
 // The helper's HTTP API (served at /ai/ behind Cloudflare Access):
-//   POST /ai/questions, /ai/written, /ai/grade, /ai/grade-many, /ai/style, /ai/explain, /ai/ask, /ai/read: JSON in,
-//        JSON out (helper/jobs.mjs); POST /ai/map: a class's files into topics (helper/mapping.mjs, #203)
+//   POST /ai/questions, /ai/written, /ai/grade, /ai/grade-many, /ai/style, /ai/read: JSON in, JSON out
+//        (helper/jobs.mjs); POST /ai/map: a class's files into topics (helper/mapping.mjs, #203); POST /ai/chat: Ask Claude
+//        about a question (helper/chat.mjs, #207)
 //   GET  /ai/signin?then=<path>: where "Sign in for AI" goes; a page linking back into the app
 //   GET  /ai/whoami: for setting up (JSON: who you are, whether you're ready, today's count)
 //   GET  /healthz: for the container's health check (no sign-in, says nothing)
@@ -11,6 +12,7 @@
 // check the input, check their limits, run Claude Code with their own token, check the reply's
 // shape (retrying once), and answer with the job's usage counts (#208). Logs are counts and errors only, never content.
 import { AccessError } from './access.mjs';
+import { CHAT_JOB } from './chat.mjs';
 import { ClaudeError, runClaude } from './claude.mjs';
 import { InputError, JOBS as QUIZ_JOBS, ReplyError, systemPrompt } from './jobs.mjs';
 import { MAP_JOB } from './mapping.mjs';
@@ -21,14 +23,14 @@ import { createMeter, JOB_KINDS, metered } from './usage.mjs';
 export const MAX_BODY = 512 * 1024;
 /** POST /ai/work: a section's pages with their pictures (about 100-300 KB each as PNG, base64url). */
 export const MAX_WORK_BODY = 32 * 1024 * 1024;
-/** Explain, Ask and Read may carry a picture (a box, or a page drawn at 1,200 px), #175. */
+/** Reading a page now carries its picture (a page drawn at 1,200 px), #175. */
 export const MAX_PICTURE_BODY = 8 * 1024 * 1024;
-const PICTURE_JOBS = new Set(['explain', 'ask', 'read']);
+const PICTURE_JOBS = new Set(['read']);
 /** POST /ai/map: a whole class's page text (#203: up to 2,000 pages). */
 export const MAX_MAP_BODY = 8 * 1024 * 1024;
 
 /** Every job a POST to /ai/<job> can run. A job may name its own model and time limit (mapping does). */
-const JOBS = { ...QUIZ_JOBS, map: MAP_JOB };
+const JOBS = { ...QUIZ_JOBS, map: MAP_JOB, chat: CHAT_JOB };
 
 /**
  * The models a request may ask for by name (`"model"` in its JSON), to compare them on the same slides.
@@ -202,7 +204,7 @@ export function createHelper(options) {
       return send(400, { error: 'The request isn’t valid JSON.' });
     }
 
-    // The job's own model if it has one (mapping: Sonnet), else the helper's; a chosen model, from the allowed few only
+    // The job's own model if it has one (mapping and chat: Sonnet), else the helper's; a chosen model, from the allowed few only
     if (JOBS[job].model) chosen = JOBS[job].model;
     if (typeof body === 'object' && body !== null && body.model !== undefined) {
       if (typeof body.model !== 'string' || !models.has(body.model)) {
@@ -257,8 +259,6 @@ export function createHelper(options) {
             timeoutMs: JOBS[job].timeoutMs ?? timeoutMs,
             command: options.command,
             extraEnv: options.extraEnv,
-            // A box's picture for Explain and Ask (#175): sent as an image, never inside the prompt's DATA
-            ...(input.image && { image: input.image }),
           });
           const answer = JOBS[job].check(text, input);
           // Say which model answered when one was asked for (comparing); other replies stay as they were

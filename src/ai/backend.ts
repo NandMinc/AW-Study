@@ -2,10 +2,10 @@
 // HttpAiBackend, calls our AI helper at /ai/ on this same site (helper/, #27), behind Cloudflare
 // Access. Tests and development use FakeAiBackend (./fake.ts), so nothing is spent or sent.
 //
-// What leaves the device: only each job's inputs below (slide text, a selection, a question, an
-// answer; for the exam style guide, #121, the class's name, the student's notes about the exam and its
-// materials' text), and only to /ai/ on our own site (CLAUDE.md, "Privacy and security").
-import type { Level, MapMode, ReadingKind, Topic, TopicMapInput } from '../types/box';
+// What leaves the device: only each job's inputs below (page text, a question, an answer, the chat about a question;
+// for the exam style guide, #121, the class's name, the student's notes about the exam and its materials' text), and
+// only to /ai/ on our own site (CLAUDE.md, "Privacy and security").
+import type { ChatTurn, Level, MapMode, OptionIndex, ReadingKind, Topic, TopicMapInput } from '../types/box';
 import type { HelperUsage } from './usage';
 
 /** One slide's text, with its number in the deck (from 1). */
@@ -96,19 +96,25 @@ export interface Grade {
   feedback: string;
 }
 
-export interface ExplainRequest {
-  selection: string;
-  slides: SlideText[]; // the slide and its neighbours
-  /** A box's picture (#175): the boxed part of the slide, as a PNG. The selection may then be empty. */
-  image?: Uint8Array;
-}
-
-export interface AskRequest {
+/**
+ * Ask Claude about a question (#207; DESIGN "The black box", section 8), as sent to the helper's chat job: exactly these
+ * fields (helper/chat.mjs refuses any other). The question as stored, the student's answer, the text and readings of
+ * its source pages (numbered from 1 in the order of its sources), and the chat so far, ending with the student's turn.
+ */
+export type ChatRequest = {
   question: string;
-  selection?: string;
-  slides: SlideText[];
-  /** A box's picture (#175). */
-  image?: Uint8Array;
+  explanation: string;
+  sources: SlideText[]; // 1-10
+  turns: Pick<ChatTurn, 'from' | 'text'>[]; // 1-20, taking turns from the student's
+} & (
+  | { form: 'choice'; options: [string, string, string, string]; answer: OptionIndex; chosen: OptionIndex }
+  | { form: 'short'; points: string[]; typed: string; mark?: number; outOf?: number; feedback?: string }
+);
+
+/** Claude's reply, and what the turn cost (#208). */
+export interface ChatResult {
+  text: string;
+  usage: HelperUsage[];
 }
 
 /** A page read now (#175): its picture (PNG) and text in, what the AI read on it out. */
@@ -155,9 +161,9 @@ export interface AiBackend {
   gradeAnswer(request: GradeRequest, signal?: AbortSignal): Promise<Grade>;
   /** A quiz's short answers in one request (#121): one Grade per item, in order, or an error (never a guess). */
   gradeMany(request: GradeManyRequest, signal?: AbortSignal): Promise<Grade[]>;
-  explain(request: ExplainRequest, signal?: AbortSignal): Promise<string>;
-  ask(request: AskRequest, signal?: AbortSignal): Promise<string>;
-  /** Reads one page now (#175): Explain or Ask on a page the batch hasn't read yet. */
+  /** Ask Claude (#207): one turn of the chat about a question. Never touches the learner model: it's only a reply. */
+  chat(request: ChatRequest, signal?: AbortSignal): Promise<ChatResult>;
+  /** Reads one page now (#175): a page the batch hasn't read yet. */
   readPage(request: ReadPageRequest, signal?: AbortSignal): Promise<PageReadingResult>;
   /** Maps a class into topics now (#203), while the app is open; the store checks the map when it's saved. */
   mapTopics(request: MapTopicsRequest, signal?: AbortSignal): Promise<MapTopicsResult>;

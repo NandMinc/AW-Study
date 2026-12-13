@@ -120,6 +120,17 @@ const goodQuestion = (page = 21) => ({
   explanation: 'Slide 21 says so.',
 });
 const reply = (value) => ({ result: JSON.stringify(value) });
+/** An Ask Claude turn (#207): a multiple-choice question answered wrongly, and the student's question about it. */
+const CHAT = {
+  question: 'What do atoms share in a covalent bond?',
+  explanation: 'They share a pair of electrons.',
+  form: 'choice',
+  options: ['A pair of electrons', 'Protons', 'Neutrons', 'Nothing'],
+  answer: 0,
+  chosen: 1,
+  sources: [{ page: 1, text: SLIDES[0].text }],
+  turns: [{ from: 'student', text: 'Why not protons?' }],
+};
 
 describe('questions', () => {
   it('returns checked questions, from a locked-down run with the asker’s own token', async () => {
@@ -266,17 +277,6 @@ describe('the other jobs', () => {
     expect(calls()).toHaveLength(2);
   });
 
-  it('explain and ask: text', async () => {
-    await start([reply({ text: 'An explanation.' })]);
-    expect(withoutUsage(await (await post('explain', { selection: 'covalent', slides: SLIDES })).json())).toEqual({ text: 'An explanation.' });
-    expect(withoutUsage(await (await post('ask', { question: 'Why pairs?', slides: SLIDES })).json())).toEqual({ text: 'An explanation.' });
-    expect(calls()[1].stdin).toContain('Why pairs?');
-  });
-
-  it('explain: an empty reply is retried', async () => {
-    await start([reply({ text: '' }), reply({ nope: 1 })]);
-    expect((await post('explain', { selection: 'covalent', slides: SLIDES })).status).toBe(502);
-  });
 });
 
 describe('checking requests', () => {
@@ -293,9 +293,8 @@ describe('checking requests', () => {
     ['written with no count', 'written', { pages: SLIDES }],
     ['too many written questions', 'written', { pages: SLIDES, count: 11 }],
     ['grade with an answer too long', 'grade', { question: 'q', points: ['p'], answer: 'x'.repeat(4_001), slides: SLIDES }],
-    ['explain with no selection', 'explain', { selection: '', slides: SLIDES }],
-    ['ask with no question', 'ask', { slides: SLIDES }],
-    ['an array instead of an object', 'ask', []],
+    ['a chat with no turns', 'chat', { ...CHAT, turns: [] }],
+    ['an array instead of an object', 'chat', []],
   ]) {
     it(`refuses ${name} (400), without running Claude Code`, async () => {
       await start([reply({})]);
@@ -329,14 +328,14 @@ describe('checking requests', () => {
 });
 
 describe('who’s asking', () => {
-  const ask = (headers) => post('explain', { selection: 'x', slides: SLIDES }, { headers });
+  const ask = (headers) => post('chat', CHAT, { headers });
 
   it('no Access token: 401', async () => {
     await start([reply({ text: 'x' })]);
-    const response = await fetch(`${base}/ai/explain`, {
+    const response = await fetch(`${base}/ai/chat`, {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ selection: 'x', slides: SLIDES }),
+      body: JSON.stringify(CHAT),
     });
     expect(response.status).toBe(401);
   });
@@ -367,14 +366,14 @@ describe('who’s asking', () => {
 
   it('someone signed in but not set up: 403', async () => {
     await start([reply({ text: 'x' })]);
-    const response = await post('explain', { selection: 'x', slides: SLIDES }, { email: 'stranger@example.com' });
+    const response = await post('chat', CHAT, { email: 'stranger@example.com' });
     expect(response.status).toBe(403);
     expect(calls()).toHaveLength(0);
   });
 
   it('whoami: says who you are and whether you’re set up, using no AI', async () => {
     await start([reply({ text: 'x' })], { dailyLimit: 5 });
-    await post('explain', { selection: 'x', slides: SLIDES });
+    await post('chat', CHAT);
     const who = (email) => fetch(`${base}/ai/whoami`, { headers: { 'cf-access-jwt-assertion': token({ email }) } });
     const matt = await who('matt@example.com');
     expect(matt.status).toBe(200);
@@ -418,14 +417,14 @@ describe('who’s asking', () => {
 
   it('emails match whatever their case', async () => {
     await start([reply({ text: 'x' })]);
-    expect((await post('explain', { selection: 'x', slides: SLIDES }, { email: 'Matt@Example.com' })).status).toBe(200);
+    expect((await post('chat', CHAT, { email: 'Matt@Example.com' })).status).toBe(200);
   });
 });
 
 describe('limits', () => {
   it('so many requests a day per person, then 429 until the next day (UTC)', async () => {
     await start([reply({ text: 'x' })], { dailyLimit: 2 });
-    const ask = (email) => post('explain', { selection: 'x', slides: SLIDES }, { email });
+    const ask = (email) => post('chat', CHAT, { email });
     expect((await ask('matt@example.com')).status).toBe(200);
     expect((await ask('matt@example.com')).status).toBe(200);
     const third = await ask('matt@example.com');
@@ -439,7 +438,7 @@ describe('limits', () => {
 
   it('one request at a time per person', async () => {
     await start([{ sleep: 1_500, ...reply({ text: 'x' }) }, reply({ text: 'y' })]);
-    const ask = (email) => post('explain', { selection: 'x', slides: SLIDES }, { email });
+    const ask = (email) => post('chat', CHAT, { email });
     const first = ask('matt@example.com');
     await new Promise((resolve) => setTimeout(resolve, 400));
     const second = await ask('matt@example.com');
@@ -455,7 +454,7 @@ describe('logging', () => {
     await start([reply({ questions: [goodQuestion()] })]);
     await post('questions', { pages: SLIDES, count: 1 });
     await post('questions', { pages: SLIDES }); // a 400
-    await post('explain', { selection: 'x', slides: SLIDES }, { email: 'stranger@example.com' }); // a 403
+    await post('chat', CHAT, { email: 'stranger@example.com' }); // a 403
     const text = JSON.stringify(logs);
     expect(logs.length).toBe(3);
     expect(logs[0]).toMatchObject({ job: 'questions', person: 'person1', status: 200, attempts: 1 });
@@ -876,34 +875,61 @@ describe('AI work in the background (#166)', () => {
   });
 });
 
-describe('pictures: a box for Explain and Ask, a page read now (#175)', () => {
+describe('Ask Claude about a question (#207)', () => {
+  const modelOf = (c) => c.argv[c.argv.indexOf('--model') + 1];
+  /** The DATA block Claude Code was given (the line after its start marker). */
+  const data = (c) => {
+    const lines = c.stdin.split('\n');
+    return JSON.parse(lines[lines.findIndex((l) => l.startsWith('<<<DATA ')) + 1]);
+  };
+
+  it('answers each turn with Sonnet, resending the question, the answers, the pages and the chat so far', async () => {
+    await start([reply({ text: 'Protons stay in the nucleus.' }), reply({ text: 'Yes: two electrons, one from each atom.' })]);
+    const first = await (await post('chat', CHAT)).json();
+    expect(first).toMatchObject({ text: 'Protons stay in the nucleus.', usage: [{ kind: 'ask', model: 'claude-sonnet-5-5', calls: 1 }] });
+    const turns = [...CHAT.turns, { from: 'claude', text: first.text }, { from: 'student', text: 'So a pair is two electrons?' }];
+    expect(withoutUsage(await (await post('chat', { ...CHAT, turns })).json())).toEqual({ text: 'Yes: two electrons, one from each atom.' });
+    const [one, two] = calls();
+    expect([modelOf(one), modelOf(two)]).toEqual(['claude-sonnet-5-5', 'claude-sonnet-5-5']);
+    expect(data(two)).toEqual({ ...CHAT, turns }); // everything the app sent, in DATA and nowhere else
+    expect(two.stdin).toContain('Reply to it');
+  });
+
+  it('a short answer, marked or not yet', async () => {
+    await start([reply({ text: 'ok' }), reply({ text: 'ok' })]);
+    const short = { ...CHAT, form: 'short', points: ['They share electrons'], typed: 'protons' };
+    delete short.options;
+    delete short.answer;
+    delete short.chosen;
+    expect((await post('chat', short)).status).toBe(200);
+    expect((await post('chat', { ...short, mark: 0, outOf: 1, feedback: 'Electrons, not protons.' })).status).toBe(200);
+    expect(data(calls()[1])).toMatchObject({ form: 'short', mark: 0, outOf: 1 });
+  });
+
+  it('counts every turn against the daily limit', async () => {
+    await start([reply({ text: 'ok' })], { dailyLimit: 2 });
+    expect((await post('chat', CHAT)).status).toBe(200);
+    expect((await post('chat', CHAT)).status).toBe(200);
+    expect((await post('chat', CHAT)).status).toBe(429);
+    expect(calls()).toHaveLength(2);
+  });
+
+  it('an empty reply is asked for again, then refused', async () => {
+    await start([reply({ text: '' }), reply({ nope: 1 })]);
+    const res = await post('chat', CHAT);
+    expect(res.status).toBe(502);
+    expect((await res.json()).usage).toMatchObject([{ kind: 'ask', model: 'claude-sonnet-5-5', calls: 2 }]); // both runs cost tokens
+    expect(calls()).toHaveLength(2);
+  });
+});
+
+describe('pictures: a page read now (#175)', () => {
   const PNG = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 5, 5]).toString('base64url');
   const modelOf = (c) => c.argv[c.argv.indexOf('--model') + 1];
-  const message = (c) => JSON.parse(c.stdin).message.content;
-
-  it('explains a box with no words from its picture, sent as an image beside the prompt', async () => {
-    await start([{ result: '{"text": "A histogram with heavy tails."}' }]);
-    const res = await post('explain', { selection: '', slides: SLIDES, image: PNG });
-    expect(withoutUsage(await res.json())).toEqual({ text: 'A histogram with heavy tails.' });
-    const [call] = calls();
-    expect(call.argv).toContain('stream-json');
-    const [image, text] = message(call);
-    expect(image).toEqual({ type: 'image', source: { type: 'base64', media_type: 'image/png', data: Buffer.from(PNG, 'base64url').toString('base64') } });
-    expect(text.text).toContain('the part of the slide the student boxed');
-    expect(text.text).not.toContain(`"image"`); // never inside DATA
-  });
-
-  it('still needs words to explain without a picture, and asks about a box with its picture', async () => {
-    await start([{ result: '{"text": "Because the tails are heavy."}' }]);
-    expect((await post('explain', { selection: '', slides: SLIDES })).status).toBe(400);
-    expect(withoutUsage(await (await post('ask', { question: 'Why leptokurtic?', selection: '', slides: SLIDES, image: PNG })).json())).toEqual({ text: 'Because the tails are heavy.' });
-    expect(message(calls()[0])[1].text).toContain('boxed and is asking about');
-  });
 
   it('refuses a picture that isn’t a PNG', async () => {
     await start([]);
     const gif = Buffer.from('GIF89a').toString('base64url');
-    expect((await post('explain', { selection: 'x', slides: SLIDES, image: gif })).status).toBe(400);
     expect((await post('read', { text: 'x', image: gif })).status).toBe(400);
     expect(calls()).toEqual([]);
   });
@@ -919,10 +945,11 @@ describe('pictures: a box for Explain and Ask, a page read now (#175)', () => {
     expect((await post('read', { text: 'no picture' })).status).toBe(400);
   });
 
-  it('takes a large picture for these jobs only', async () => {
+  it('takes a large picture for reading a page only', async () => {
     await start([{ result: '{"text": "ok"}' }]);
     const big = Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47]), Buffer.alloc(MAX_BODY)]).toString('base64url');
-    expect((await post('explain', { selection: 'x', slides: SLIDES, image: big })).status).toBe(200);
+    expect((await post('read', { text: 'x', image: big })).status).not.toBe(413); // read (the reply isn't a reading: 502)
+    expect((await post('chat', { ...CHAT, pad: big })).status).toBe(413);
     expect((await post('questions', { pages: SLIDES, count: 1, pad: big })).status).toBe(413);
   });
 });
