@@ -123,3 +123,18 @@ export const EXAM_LEVEL_SHARES: [number, number, number] = [0.1, 0.2, 0.7];
  */
 export const EXAM_RECALL_WEIGHT = 2;
 export const EXAM_LEVEL_WEIGHT = 1;
+
+// --- Practice sets and refills (DESIGN section 5; #204) ---
+
+export const PRACTICE = {
+  /** Multiple-choice questions a topic's set starts with, at levels 1, 2 and 3. */
+  choice: [4, 4, 3] as [number, number, number],
+  /** Short answers in a topic's first set (level 3, marked by the AI). */
+  short: 1,
+  /** A level with fewer unseen questions than this gets more after a quiz (DESIGN open question "Refill threshold"). */
+  refillBelow: 3,
+  /** Pages of a topic sent to write its questions (the helper takes at most 60 a request). */
+  maxPages: 40,
+  /** Existing questions sent so new ones don't repeat them (the helper takes at most 200). */
+  avoid: 200,
+};

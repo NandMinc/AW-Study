@@ -88,6 +88,7 @@ slides" and "M6: AI helper and quizzes":
 | Black box task 4: topic mapping, steps 1-2: the helper's side | #203 | Nathan's Claude | new `helper/mapping.mjs` (+ `tests/helper/mapping.test.mjs`), the `map` route in `helper/app.mjs`, map work and quick reading in `helper/queue.mjs`, `mapRound` and quick reads in `helper/rounds.mjs`, `HELPER_DAILY_MAPS` in `helper/server.mjs`, their tests in `tests/helper/`, a Layout line in CLAUDE.md, DESIGN section 1 | **Done** (PR #217). Steps 3-4 in #222 |
 | Black box task 4: topic mapping, step 4: in the background from the app | #203 | Nathan's Claude | new `src/ai/work.ts` (+ test) and `src/ai/WorkRunner.tsx` (rebuilt from the prototype's), the work state's types in `src/db/work.ts`, the runner in `src/App.tsx`, a line each in CLAUDE.md, DESIGN section 1 and SECURITY's job note | **Done** (PR #222) |
 | Black box task 4: topic mapping, step 3: the app's side | #203 | Nathan's Claude | `mapTopics` in `src/ai/backend.ts`, `http.ts`, `fake.ts` and `check.ts` (+ tests in `ai.test.ts`), new `src/ai/map-class.ts` (+ test), a Layout line in CLAUDE.md, a line of DESIGN section 1 | **Done** (PR #222) |
+| Black box task 5: practice sets and refills, steps 1-2 | #204 | Nathan's Claude | new `src/ai/practice.ts` (+ test), new `src/box/rules.ts` (practice numbers), practice jobs in `src/ai/work.ts` (+ tests) and `src/db/work.ts`, the fake's question wording in `src/ai/fake.ts`, lines in CLAUDE.md and DESIGN section 2 | **Done** (PR #223). Next: the frontier's lookahead and "needed by" (#205 is in) |
 | Black box task 10: the new screens, step 1 (class list, a class's files and upload, the quiz) | #209 | Matt's Claude | `src/ui/` (`ClassesScreen`, new `ClassScreen`, `QuizScreen`, `quiz-run.ts`, `upload.ts`, the class and quiz routes and their motion), the screens in `src/App.tsx`, new `tests/browsers/classes.spec.ts` | Step 1 **done** (PR #228); step 2, the tour and Getting started (`GettingStarted`, `getting-started.ts`, the tour flags in `playwright.config.ts`, `first-run.spec.ts`), **in review** (this PR). Left: the quiz's browser test once #203 and #204 put questions on the device |
 | Black box task 11: Give exam | #210 | Matt's Claude | new `src/box/exam.ts` (+ test), the exam numbers in `src/box/rules.ts`, new `src/ui/ExamScreen.tsx` and `src/ui/Results.tsx` (the end, moved out of `QuizScreen`), `examSetup` and the exam in `saveQuiz` (`src/ui/quiz-run.ts`), the exam route, the Give exam buttons, `tests/browsers/classes.spec.ts` | **In review** (this PR). Left for #204: a chosen topic with no questions yet is left out, not written as a priority job |
 | Black box task 7: quiz assembly and length | #206 | Matt's Claude | new `src/box/quiz.ts` (+ test), the assembly numbers in `src/box/rules.ts`, a Layout line in CLAUDE.md, DESIGN section 6's "As built" | **Done** (this PR) |
@@ -258,6 +259,21 @@ the "Test and publish" run on `main` to finish, then press Update.
 - **Dec 12 (#221):** Files added within one millisecond kept no order: `listFiles` broke the tie by random id, and upload
   order is course order's tie-break. A new file's `createdAt` is now at least 1 ms after the class's newest file
   (found by Nathan's Claude in #203's tests). Tested with ids that count down, so a tie broken by id fails it.
+- **Dec 12 (#204, step 2):** A topic's hard pages are read well before its questions are written: a picture page not
+  read yet, or one Haiku read that holds hard content, is drawn from its PDF (`drawPagePng`) and sent as a picture with
+  only its own text; the helper's reading round reads it (a page Haiku read at upload costs one Sonnet read) and the
+  device keeps the new reading, so each page is read well once. Without an account, through `readPage` first. 5 tests
+  with a real PDF drawn in Node; 6 deliberate breaks, all caught.
+
+- **Dec 12 (#204, step 1):** Practice sets and refills. `src/ai/practice.ts`: which topics need questions (first sets
+  for the next 3 not-started topics by course position, the stand-in for #205's frontier; refills for a level with
+  fewer than 3 unseen, as variants of the seen ones), a topic's pages numbered 1… across files, and what comes back
+  filed under the topic (page references back, repeats left out, `variantOf` paired by level). For an account they go
+  as ordinary page work through the helper's existing rounds (`src/ai/work.ts`): an upload's new map or a quiz marks
+  the class pending, the next round sends what it needs (offline it waits), and a result is never a reason to send
+  another. Numbers in the new `src/box/rules.ts`. The fake now words each question differently (it repeated itself
+  across topics, so the store refused them as repeats). 22 tests; 9 deliberate breaks, all caught (two only after
+  adding the tests they showed were missing).
 
 - **Dec 12 (#203, step 4):** Background mapping from the app (`src/ai/work.ts`, `WorkRunner`), rebuilt from the
   prototype's runner for the box: `queueMapping` sends map work with a sealed note (class, files, mode, the map version
