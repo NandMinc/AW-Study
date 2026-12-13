@@ -169,6 +169,12 @@ from each student's own history instead of a hand-made score table.
 - **Level beside FSRS:** the level the topic has reached, which a run of right answers raises and a wrong one lowers.
   Together with recall it gives the topic's stage (new, learning, known), which sets the levels its questions are asked at.
 - Also kept: when the topic was introduced, when it was last seen, how many attempts it has had.
+- **As built (#205):** "mostly right" is at least 60% by weight. The level rises after 3 right answers in a row at or
+  above it and falls one for a wrong answer at or below it (one level a quiz at most). A probe all right at first contact
+  is graded Easy and starts at level 2 (the fast-track). Stages: new until the second quiz unless fast-tracked; known at
+  level 3 with recall of at least 0.85; learning otherwise. In a merge, "weaker" means lower recall at that moment, then
+  lower level; a topic merged into one that already has a state counts that state too; a dropped topic's answers
+  count for nothing. Recall is FSRS-6's curve in fractional days. Every number is in `src/box/rules.ts`.
 - **Only quiz and exam answers change it.** Chat, uploads and time spent elsewhere never do.
 - **Quiz attempts are append-only: they are the history.** Replaying them through FSRS (with its random fuzz off),
   resolved through the topic lineage, rebuilds every topic's state exactly. The state is never stored as the truth.
@@ -186,6 +192,9 @@ newly introduced to the student, not newly uploaded** (proposal; open question: 
   fast-tracked, so a student who has already had the lecture moves through quickly. Wrong: it's new learning, and Ask
   Claude does the teaching.
 - Lecture-by-lecture uploads are the same case; the frontier just reaches the end of the material sooner.
+- **As built (#205):** "coping" is the active topics' average recall at or above 0.8; at most 2 new topics a quiz and
+  4 a study day (days start at 4 a.m. in the student's time zone); a probe is 2 level-1 questions; the lookahead is the
+  next 3 not-started topics, those coming in now included.
 - **Risk:** a student can be quizzed on material their class hasn't covered yet. Fast-tracking limits the damage when
   they're ahead (open question: a hint for where the class is).
 
