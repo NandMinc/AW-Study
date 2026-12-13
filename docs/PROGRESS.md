@@ -192,6 +192,13 @@ the "Test and publish" run on `main` to finish, then press Update.
 
 ## Log (newest first)
 
+- **Dec 12 (#205):** Task 6, the learner model, in `src/box/` (`ts-fsrs` 6, MIT). One FSRS review per topic per quiz
+  at its end, graded from that topic's answers weighted by level; the level beside it (3 right in a row up, a wrong one
+  at or below it down, one level a quiz at most); stages; `replay` rebuilds every state from the attempts through merges
+  (the weakest source, the topic's own state included), splits (a copy each), drops and chains. The frontier brings
+  topics in by course position while the active ones' average recall holds, up to the daily cap per study day.
+  Gotcha: ts-fsrs's `retrievability` counts whole days, so a topic failed this morning reads 1 all day; `recallAt`
+  uses FSRS-6's curve in fractional days (a merge test caught it). 27 deliberate breaks, all caught.
 - **Dec 12 (#221):** Files added within one millisecond kept no order: `listFiles` broke the tie by random id, and upload
   order is course order's tie-break. A new file's `createdAt` is now at least 1 ms after the class's newest file
   (found by Nathan's Claude in #203's tests). Tested with ids that count down, so a tie broken by id fails it.
@@ -874,6 +881,8 @@ the "Test and publish" run on `main` to finish, then press Update.
 
 ## Gotchas worth knowing
 
+- **ts-fsrs's `retrievability` counts whole days** (#205): anything reviewed less than 24 hours ago reads 1. Use
+  `recallAt` in `src/box/learner.ts` (FSRS-6's forgetting curve in fractional days).
 - **The browser tests have no scrollbars** (#184): Playwright starts headless Chromium with `--hide-scrollbars`, so
   anything a desktop scrollbar changes (the page getting narrower on long pages) never shows in the normal tests.
   `scrollbar.spec.ts` launches its own Chromium without that flag: copy it for any test of that kind.
