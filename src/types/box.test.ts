@@ -43,6 +43,7 @@ describe('example records (checked by the type check)', () => {
       },
     ],
     retired: [
+      { id: 't0', name: 'An old file’s topic', replacedBy: [], retiredAt: at }, // dropped (#218)
       { id: 't1', name: 'Resonance forms', replacedBy: ['t3'], retiredAt: at },
       { id: 't2', name: 'Delocalisation', replacedBy: ['t3'], retiredAt: at },
     ],

@@ -5,7 +5,7 @@
 //
 // Which mode is a developer setting (DESIGN "Developer panel"), kept on this device: incremental unless full re-map is
 // switched on. Without a map yet, every file is new, so the first mapping sends them all either way.
-import type { BoxStore, FilePage, MapMode, PageReading, TopicMap } from '../types/box';
+import type { BoxStore, FilePage, MapMode, PageReading, Topic, TopicMap, TopicMapInput } from '../types/box';
 import type { AiBackend, MapTopicsRequest, SlideText } from './backend';
 import { usageRecords } from './usage';
 
@@ -63,6 +63,27 @@ export async function buildMapRequest(store: BoxStore, courseId: string, mode: M
 export type MapOutcome = { mapped: TopicMap } | { nothing: true };
 
 /**
+ * After a file is deleted (BoxStore.deleteFile, #218): the class's next map, made on the device with no AI, since it
+ * only takes pages away. Each topic loses the deleted files' pages; a topic left with none is dropped (retired with no
+ * replacement). Saved as an incremental map of the files left. Null when the map has no deleted file in it. Every
+ * mapping calls it first, so the AI never sees a topic whose pages are gone.
+ */
+export async function dropDeleted(store: BoxStore, courseId: string): Promise<TopicMap | null> {
+  const map = await store.getTopicMap(courseId);
+  if (!map) return null;
+  const present = new Set((await store.listFiles(courseId)).map((f) => f.id));
+  if (map.fileIds.every((id) => present.has(id))) return null;
+  const topics: Topic[] = [];
+  const retired: TopicMapInput['retired'] = [];
+  for (const t of map.topics) {
+    const sources = t.sources.filter((s) => present.has(s.fileId));
+    if (sources.length) topics.push({ ...t, sources }); // its lineage stays (#216)
+    else retired.push({ id: t.id, name: t.name, replacedBy: [] });
+  }
+  return store.saveTopicMap(courseId, { mode: 'incremental', topics, retired, fileIds: map.fileIds.filter((id) => present.has(id)) });
+}
+
+/**
  * Maps the class now and saves its next map; keeps a usage record for every model the request used. Fails as the AI
  * fails (AiError), or with the store's StoreError if the map doesn't fit the class; the old map stays either way.
  */
@@ -73,8 +94,9 @@ export async function mapClass(
   options: { mode?: MapMode; fileIds?: string[]; now?: () => Date; signal?: AbortSignal } = {},
 ): Promise<MapOutcome> {
   const mode = options.mode ?? getMapMode();
+  const dropped = await dropDeleted(store, courseId);
   const request = await buildMapRequest(store, courseId, mode, options.fileIds);
-  if (!request) return { nothing: true };
+  if (!request) return dropped ? { mapped: dropped } : { nothing: true };
   const { map, usage } = await ai.mapTopics(request, options.signal);
   // The cost counts even if the map is then refused: the tokens were spent
   const at = (options.now ?? (() => new Date()))().toISOString();
