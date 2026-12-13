@@ -31,11 +31,14 @@ export function readUsage(value: unknown): HelperUsage[] {
   });
 }
 
-/** The usage records to store for one request or job: one per entry, with the class and (mapping only) the mode. */
-export function usageRecords(usage: HelperUsage[], context: { courseId: string | null; mode?: MapMode | null; at: string }): UsageInput[] {
+/**
+ * The usage records to store for one request or job: one per entry, with the class and (mapping only) the mode. The
+ * helper calls all question writing `practice-set`; for a refill (`refill: true`) the device, which knows, says `refill`.
+ */
+export function usageRecords(usage: HelperUsage[], context: { courseId: string | null; mode?: MapMode | null; refill?: boolean; at: string }): UsageInput[] {
   return usage.map((u) => ({
     courseId: context.courseId,
-    kind: u.kind,
+    kind: context.refill && u.kind === 'practice-set' ? 'refill' : u.kind,
     model: u.model,
     mode: u.kind === 'map-topics' ? (context.mode ?? null) : null,
     tokensIn: u.tokensIn,

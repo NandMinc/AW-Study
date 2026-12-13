@@ -89,6 +89,7 @@ slides" and "M6: AI helper and quizzes":
 | Black box task 4: topic mapping, step 4: in the background from the app | #203 | Nathan's Claude | new `src/ai/work.ts` (+ test) and `src/ai/WorkRunner.tsx` (rebuilt from the prototype's), the work state's types in `src/db/work.ts`, the runner in `src/App.tsx`, a line each in CLAUDE.md, DESIGN section 1 and SECURITY's job note | **In progress** (this PR, on top of #222). Next: dropping deleted files' topics once #219 is agreed |
 | Black box task 4: topic mapping, step 3: the app's side | #203 | Nathan's Claude | `mapTopics` in `src/ai/backend.ts`, `http.ts`, `fake.ts` and `check.ts` (+ tests in `ai.test.ts`), new `src/ai/map-class.ts` (+ test), a Layout line in CLAUDE.md, a line of DESIGN section 1 | **In progress** (this PR, on top of #220). Next: background mapping from the app (a work runner for map work), and dropping deleted files' topics once #219 is agreed |
 | Black box task 9: usage counts, step 1: the helper's counts and the device's totals | #208 | Nathan's Claude | new `helper/usage.mjs` (+ `tests/helper/usage.test.mjs`), the meter in `helper/app.mjs`, `helper/queue.mjs` and `helper/rounds.mjs`, usage tests in `tests/helper/helper.test.mjs`, new `src/ai/usage.ts` (+ test), Layout lines in CLAUDE.md, a line of DESIGN "AI" | **In progress** (this PR, on top of #217). Next: storing the records, once #202's store is in |
+| Black box task 9: usage counts, step 2: a record for every job | #208 | Nathan's Claude | `makeQuestions`/`readPage` results in `src/ai/backend.ts`, `http.ts`, `fake.ts`; usage records in `src/ai/practice.ts` and `work.ts`, `refill` in the practice note (`src/db/work.ts`), `usageRecords`' refill label in `src/ai/usage.ts`; their tests | **In progress** (this PR, on top of #226). Next: the Bug button's app state to topic state |
 | Black box task 4: topic mapping, steps 1-2: the helper's side | #203 | Nathan's Claude | new `helper/mapping.mjs` (+ `tests/helper/mapping.test.mjs`), the `map` route in `helper/app.mjs`, map work and quick reading in `helper/queue.mjs`, `mapRound` and quick reads in `helper/rounds.mjs`, `HELPER_DAILY_MAPS` in `helper/server.mjs`, their tests in `tests/helper/`, a Layout line in CLAUDE.md, DESIGN section 1 | **In progress** (this PR). Next (step 3): the app's side, once #202's store is in |
 | Rebuild: auto-update off for the Honed apps until task 13 (docs) | #214 | Nathan's Claude | the Update lines in `CLAUDE.md`, `docs/DESIGN.md` and this file | **Done** (this PR) |
 | UI design reference (`docs/design/`): the Tasks and Classes screens, colours, nav bar | #66 | Nathan's Claude | `docs/design/` | **Done** (this PR). The restyle follows in its own issues, in the README's order |
@@ -198,6 +199,11 @@ the "Test and publish" run on `main` to finish, then press Update.
 
 ## Log (newest first)
 
+- **Dec 12 (#208, step 2):** Every AI job now leaves a usage record. `makeQuestions` and `readPage` hand back the
+  helper's `usage` like `chat` and `mapTopics` (`readPage` now passes on only its checked fields), and
+  `writePracticeNow` keeps a record for each page read and each set written, under the class. A refill's writing is
+  recorded as `refill`, not `practice-set` (the helper can't tell them apart; the device knows, and a background job's
+  sealed note now says so). 5 tests; 4 deliberate breaks, all caught.
 - **Dec 12 (#207):** Ask Claude about a question: the helper's `chat` job (Sonnet; the question, its options and answer or
   points, the student's answer, its source pages with readings and the chat so far, all in DATA; any other field refused),
   `AiBackend.chat` (real and fake), `src/ai/ask.ts` (one turn: usage kept, attempts never touched) and the `AskClaude`

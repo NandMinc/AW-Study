@@ -395,6 +395,10 @@ describe('practice sets in the background, end to end (#204)', () => {
     const variants = (await store.listQuestions(course.id)).filter((q) => q.variantOf !== null);
     expect(variants.length).toBe(3);
     expect(variants.every((q) => q.level === 2 && level2.slice(0, 3).some((a) => a.id === q.variantOf))).toBe(true);
+    // Its cost is a refill's, the first set's stays a practice set's (#208)
+    const kinds = (await store.listUsage(course.id)).map((u) => u.kind);
+    expect(kinds.filter((k) => k === 'refill').length).toBeGreaterThan(0);
+    expect(kinds.filter((k) => k === 'practice-set').length).toBeGreaterThan(0);
   });
 
   it('waits while offline, and goes when it can reach the helper', async () => {

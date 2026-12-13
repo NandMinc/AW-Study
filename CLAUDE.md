@@ -102,7 +102,8 @@ TypeScript, React 19, Vite 8 (with vite-plugin-pwa), Vitest, Playwright. Node 24
   helper's `/ai/whoami` for Settings' sign-in check), `HttpAiBackend`
   (our helper at `/ai/`), `FakeAiBackend` (tests and development) and `check.ts` (replies are
   checked on the device before use). Tasks 4, 5, 8 and 9 move it to the black box's jobs. `usage.ts`
-  (#208): the helper's `usage` list checked, turned into `UsageInput` records, and totalled for the developer panel.
+  (#208): the helper's `usage` list checked, turned into `UsageInput` records, and totalled for the developer panel; every job's reply
+  carries its `usage` and leaves a record (a refill's writing is labelled `refill`).
   `map-class.ts` (#203): `mapClass` maps a class now (`AiBackend.mapTopics`, the request built from the store with
   pictures' readings added), saves its next map and keeps the usage; `getMapMode`/`setMapMode` (the developer setting).
   `work.ts` (#203): background work for an account, rebuilt for the box: `queueMapping` (map work, a sealed note),

@@ -15,8 +15,11 @@ import { StoreError } from './store';
  */
 export type WorkNote =
   | { kind: 'map'; courseId: string; mode: MapMode; mapVersion: number | null; fileIds: string[] }
-  /** A practice set (#204): the topic, its pages in the order they were numbered 1…, and a refill's variants by level. */
-  | { kind: 'practice'; courseId: string; topicId: string; refs: PageRef[]; variantOf: Record<Level, string[]> };
+  /**
+   * A practice set (#204): the topic, its pages in the order they were numbered 1…, and a refill's variants by level.
+   * `refill` (#208) labels its usage record; a note sealed before it was added has none (counted as a first set).
+   */
+  | { kind: 'practice'; courseId: string; topicId: string; refs: PageRef[]; variantOf: Record<Level, string[]>; refill?: boolean };
 
 /** A job this device sent, until its result is filed. */
 export interface SentWork {

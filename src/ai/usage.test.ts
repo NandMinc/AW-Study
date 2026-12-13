@@ -37,6 +37,12 @@ describe('usage records', () => {
     ]);
     expect(usageRecords([entry({ kind: 'map-topics' })], { courseId: null, at: AT })[0]?.mode).toBeNull();
   });
+
+  it('a refill’s question writing is labelled refill; its page reads stay reads', () => {
+    const usage = [entry({ kind: 'practice-set' }), entry({ kind: 'read' })];
+    expect(usageRecords(usage, { courseId: 'c1', refill: true, at: AT }).map((r) => r.kind)).toEqual(['refill', 'read']);
+    expect(usageRecords(usage, { courseId: 'c1', refill: false, at: AT }).map((r) => r.kind)).toEqual(['practice-set', 'read']);
+  });
 });
 
 describe('the developer panel’s totals', () => {
