@@ -231,6 +231,16 @@ Runs on the device, instantly, from the practice set and the learner model.
 - **Deterministic:** the same inputs and seed give the same quiz, so it can be tested; it records why each question was
   picked, and why the quiz ended or grew, for the debug view.
 - **Scores are weighted by level** (#117): a question counts its level, 1, 2 or 3; a short answer counts mark ÷ points.
+- **As built (#206):** topics are served in this order: due (FSRS's due date passed; lowest recall first), weak (their
+  last quiz under 60% by weight), the frontier's probes (asked whole), new topics on their second contact, then one known
+  topic not due (seen longest ago) as a check; one question per topic a round, at most 4 each. When that's still short,
+  the other active topics fill in as checks. A question's level is drawn one below, at or one above its topic's level,
+  in its stage's shares; the nearest level stands in when a topic has none at the one drawn (never for a probe). Unseen
+  questions come first, then those asked longest ago. Questions of a split topic wait for new ones. The length starts at
+  8, +1 per due topic, -2 after recent scores averaging 85% or more, +3 under 60%, -2 for hard material (difficulty 0.7
+  or more), -3 from 10 p.m. to 4 a.m., within 5-25. During the quiz, it ends once 60% of the plan is answered with 90% so
+  far, and at the last question under 60% it adds 3 more, on the topics missed a level lower; short answers count for
+  neither until they're marked. Every number is in `src/box/rules.ts`.
 
 ### 7. Give exam (device, AI only to mark)
 
