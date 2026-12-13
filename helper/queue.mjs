@@ -19,6 +19,7 @@
 import { InputError, JOBS } from './jobs.mjs';
 import { validateMap } from './mapping.mjs';
 import { sealResult } from './seal.mjs';
+import { createMeter } from './usage.mjs';
 
 export const QUEUE = {
   /** Pages in one job (a lecture's section). */
@@ -152,7 +153,8 @@ const startOf = (day) => Date.parse(`${day}T00:00:00.000Z`);
  *   at the next tick instead of the next batch. After the last round the job's output is its carry. `plan` is the
  *   job's question plan ({ questions } or null).
  *   `cache` is a Map for this person that lasts across their jobs (pages already read, by keyed fingerprint).
- *   A round also gets the job's `reading` ("quick" or "full") and, for map work, `map` (validateMap's input).
+ *   A round also gets the job's `reading` ("quick" or "full"), for map work `map` (validateMap's input), and `meter`
+ *   (helper/usage.mjs), which lasts across the job's rounds: its totals are sealed with the result (#208).
  * @param {{ name: string, run: Function }[]} [options.mapRounds]  the rounds of map work (#203); without them it's refused
  * @param {number} [options.dailyMaps]  map jobs per person per day (UTC), 30 by default
  * @param {number} options.delayMs   how long a batch takes to come round
@@ -277,7 +279,8 @@ export function createQueue(options) {
     caches.set(job.person, cache);
     let r;
     try {
-      r = await round.run({ jobId: job.id, pages: job.pages, carry: job.carry, plan: job.plan ?? null, neededBy: job.neededBy, person: job.person, cache, reading: job.reading ?? 'full', map: job.map ?? null });
+      job.meter ??= createMeter();
+      r = await round.run({ jobId: job.id, pages: job.pages, carry: job.carry, plan: job.plan ?? null, neededBy: job.neededBy, person: job.person, cache, reading: job.reading ?? 'full', map: job.map ?? null, meter: job.meter });
     } catch (err) {
       job.attempts += 1;
       log({ work: 'round failed', person: job.person, round: round.name, attempt: job.attempts, error: err instanceof Error ? err.name : 'unknown' });
@@ -295,7 +298,8 @@ export function createQueue(options) {
     job.attempts = 0;
     if (r?.done || job.round === list.length - 1) {
       // The device's note comes back beside the work, inside the sealed result: which deck and pages it was
-      const output = { note: job.note ?? null, result: (r?.done ? r.output : r?.carry) ?? null };
+      // With the usage counts of every round, failed tries included (#208)
+      const output = { note: job.note ?? null, result: (r?.done ? r.output : r?.carry) ?? null, usage: job.meter.summary() };
       const sealed = await seal(job.publicKey, job.accountId, job.id, new TextEncoder().encode(JSON.stringify(output)));
       results.set(key(job.person, job.id), { id: job.id, person: job.person, accountId: job.accountId, sealed, at: now() });
       job.state = 'done';

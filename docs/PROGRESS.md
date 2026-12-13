@@ -84,6 +84,7 @@ slides" and "M6: AI helper and quizzes":
 | App icon in the new colours: green on dark grey | #187 | Matt's Claude | `public/icons/` (the SVG and its PNGs), the background in `tools/make-icons.mjs`, the icon part of `docs/design/README.md` | **Done** (PR #188) |
 | Black box rebuild, task 1: the design PR (DESIGN.md rewritten, SECURITY.md's AI paths, CLAUDE.md) | #199 | Matt's Claude | `docs/DESIGN.md`, `docs/SECURITY.md` (the AI section, the background-work passages, backups), `CLAUDE.md` (the product paragraph, the schedule and AI rules), this file | **Done** (PR #200). Tasks 2-13: issues to make from DESIGN's Build order |
 | Black box task 2: the contracts | #201 | Matt's Claude | new `src/types/box.ts` (+ test), SECURITY.md's "After the black box rebuild" table and backup version 2, a Layout line in CLAUDE.md | **Done** (PR #213) |
+| Black box task 9: usage counts, step 1: the helper's counts and the device's totals | #208 | Nathan's Claude | new `helper/usage.mjs` (+ `tests/helper/usage.test.mjs`), the meter in `helper/app.mjs`, `helper/queue.mjs` and `helper/rounds.mjs`, usage tests in `tests/helper/helper.test.mjs`, new `src/ai/usage.ts` (+ test), Layout lines in CLAUDE.md, a line of DESIGN "AI" | **Done** (PR #220). Step 2 in #230 |
 | Black box task 4: topic mapping, steps 1-2: the helper's side | #203 | Nathan's Claude | new `helper/mapping.mjs` (+ `tests/helper/mapping.test.mjs`), the `map` route in `helper/app.mjs`, map work and quick reading in `helper/queue.mjs`, `mapRound` and quick reads in `helper/rounds.mjs`, `HELPER_DAILY_MAPS` in `helper/server.mjs`, their tests in `tests/helper/`, a Layout line in CLAUDE.md, DESIGN section 1 | **Done** (PR #217). Steps 3-4 in #222 |
 | Black box task 10: the new screens, step 1 (class list, a class's files and upload, the quiz) | #209 | Matt's Claude | `src/ui/` (`ClassesScreen`, new `ClassScreen`, `QuizScreen`, `quiz-run.ts`, `upload.ts`, the class and quiz routes and their motion), the screens in `src/App.tsx`, new `tests/browsers/classes.spec.ts` | Step 1 **done** (PR #228); step 2, the tour and Getting started (`GettingStarted`, `getting-started.ts`, the tour flags in `playwright.config.ts`, `first-run.spec.ts`), **in review** (this PR). Left: the quiz's browser test once #203 and #204 put questions on the device |
 | Black box task 11: Give exam | #210 | Matt's Claude | new `src/box/exam.ts` (+ test), the exam numbers in `src/box/rules.ts`, new `src/ui/ExamScreen.tsx` and `src/ui/Results.tsx` (the end, moved out of `QuizScreen`), `examSetup` and the exam in `saveQuiz` (`src/ui/quiz-run.ts`), the exam route, the Give exam buttons, `tests/browsers/classes.spec.ts` | **In review** (this PR). Left for #204: a chosen topic with no questions yet is left out, not written as a priority job |
@@ -251,6 +252,12 @@ the "Test and publish" run on `main` to finish, then press Update.
 - **Dec 12 (#221):** Files added within one millisecond kept no order: `listFiles` broke the tie by random id, and upload
   order is course order's tie-break. A new file's `createdAt` is now at least 1 ms after the class's newest file
   (found by Nathan's Claude in #203's tests). Tested with ids that count down, so a tie broken by id fails it.
+- **Dec 12 (#208, step 1):** Usage counts. The helper counts every Claude Code run (a retried unusable answer
+  included) per job kind and model (`helper/usage.mjs`) and returns them as `usage` beside every answer, failures
+  too, and inside every sealed background result; its own log still holds counts only (a test sends a marked word
+  through two jobs and checks the log never has it). `src/ai/usage.ts`: the list checked on the device, turned into
+  `UsageInput` records, and totals per class, map mode, kind and model for the developer panel. 14 tests; 10
+  deliberate breaks, all caught.
 
 - **Dec 12 (#203, step 2):** Mapping in the background: map work on the helper's queue (`kind: "map"`, text only, one
   Sonnet round, asked once more, then retried next batch), sealed for the account, with its own daily limit (30,
@@ -946,7 +953,8 @@ the "Test and publish" run on `main` to finish, then press Update.
 
 - **A new file in `helper/` must be added to `helper/Dockerfile`'s `COPY` line** (#203): it lists each file by name,
   and the unit tests import from the repo, so they pass while the real image can't start (CI's `helper-image` job
-  catches it: the container dies at once and its health check never answers).
+  catches it: the container dies at once and its health check never answers). Since #208,
+  `tests/helper/dockerfile.test.mjs` catches it locally too.
 - **ts-fsrs's `retrievability` counts whole days** (#205): anything reviewed less than 24 hours ago reads 1. Use
   `recallAt` in `src/box/learner.ts` (FSRS-6's forgetting curve in fractional days).
 - **The browser tests have no scrollbars** (#184): Playwright starts headless Chromium with `--hide-scrollbars`, so

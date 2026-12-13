@@ -34,6 +34,9 @@ function token(claims = {}, { key = signingKey.privateKey, kid = 'k1', alg = 'RS
   return `${head}.${body}.${signature}`;
 }
 
+/** A reply without its usage counts (#208), for tests about the rest of it. */
+const withoutUsage = ({ usage, ...rest }) => rest;
+
 const PEOPLE = [
   { email: 'matt@example.com', token: 'tok-matt-secret', label: 'person1' },
   { email: 'nathan@example.com', token: 'tok-nathan-secret', label: 'person2' },
@@ -239,7 +242,7 @@ describe('the other jobs', () => {
   it('grade: a mark out of the points, and feedback', async () => {
     await start([reply({ mark: 1, feedback: 'Good; say it’s a pair.' })]);
     const response = await post('grade', grade);
-    expect(await response.json()).toEqual({ mark: 1, outOf: 2, feedback: 'Good; say it’s a pair.' });
+    expect(withoutUsage(await response.json())).toEqual({ mark: 1, outOf: 2, feedback: 'Good; say it’s a pair.' });
   });
 
   it('grade: a mark above the points is refused (and retried)', async () => {
@@ -265,8 +268,8 @@ describe('the other jobs', () => {
 
   it('explain and ask: text', async () => {
     await start([reply({ text: 'An explanation.' })]);
-    expect(await (await post('explain', { selection: 'covalent', slides: SLIDES })).json()).toEqual({ text: 'An explanation.' });
-    expect(await (await post('ask', { question: 'Why pairs?', slides: SLIDES })).json()).toEqual({ text: 'An explanation.' });
+    expect(withoutUsage(await (await post('explain', { selection: 'covalent', slides: SLIDES })).json())).toEqual({ text: 'An explanation.' });
+    expect(withoutUsage(await (await post('ask', { question: 'Why pairs?', slides: SLIDES })).json())).toEqual({ text: 'An explanation.' });
     expect(calls()[1].stdin).toContain('Why pairs?');
   });
 
@@ -697,7 +700,7 @@ describe('exam style (#121)', () => {
     await start([reply({ marks: [{ mark: 1, feedback: 'Say it’s a pair.' }, { mark: 0, feedback: 'No answer.' }] })]);
     const response = await post('grade-many', { slides: SLIDES, items: ITEMS });
     expect(response.status).toBe(200);
-    expect(await response.json()).toEqual({
+    expect(withoutUsage(await response.json())).toEqual({
       marks: [
         { mark: 1, outOf: 2, feedback: 'Say it’s a pair.' },
         { mark: 0, outOf: 1, feedback: 'No answer.' },
@@ -728,7 +731,7 @@ describe('exam style (#121)', () => {
     await start([reply(madeGuide)]);
     const response = await post('style', STYLE);
     expect(response.status).toBe(200);
-    expect(await response.json()).toEqual(madeGuide);
+    expect(withoutUsage(await response.json())).toEqual(madeGuide);
     const prompt = calls()[0].stdin;
     expect(prompt).toContain('past exams are the strongest signal');
     expect(prompt).not.toContain('DATA.previous');
@@ -845,7 +848,7 @@ describe('AI work in the background (#166)', () => {
     expect(results).toHaveLength(1);
     const r = results[0];
     const sealed = { v: 1, epk: new Uint8Array(Buffer.from(r.sealed.epk, 'base64url')), iv: new Uint8Array(Buffer.from(r.sealed.iv, 'base64url')), ct: new Uint8Array(Buffer.from(r.sealed.ct, 'base64url')) };
-    expect(JSON.parse(new TextDecoder().decode(await openResult(key, r.accountId, r.id, sealed)))).toEqual({ note: null, result: { pages: [51, 52] } });
+    expect(JSON.parse(new TextDecoder().decode(await openResult(key, r.accountId, r.id, sealed)))).toEqual({ note: null, result: { pages: [51, 52] }, usage: [] });
     expect((await (await call('results', { email: 'nathan@example.com' })).json()).results).toEqual([]);
     expect(await (await call('results/confirm', { method: 'POST', body: { ids: ['sec-1'] } })).json()).toEqual({ deleted: 1 });
     expect((await (await call('results')).json()).results).toEqual([]);
@@ -881,7 +884,7 @@ describe('pictures: a box for Explain and Ask, a page read now (#175)', () => {
   it('explains a box with no words from its picture, sent as an image beside the prompt', async () => {
     await start([{ result: '{"text": "A histogram with heavy tails."}' }]);
     const res = await post('explain', { selection: '', slides: SLIDES, image: PNG });
-    expect(await res.json()).toEqual({ text: 'A histogram with heavy tails.' });
+    expect(withoutUsage(await res.json())).toEqual({ text: 'A histogram with heavy tails.' });
     const [call] = calls();
     expect(call.argv).toContain('stream-json');
     const [image, text] = message(call);
@@ -893,7 +896,7 @@ describe('pictures: a box for Explain and Ask, a page read now (#175)', () => {
   it('still needs words to explain without a picture, and asks about a box with its picture', async () => {
     await start([{ result: '{"text": "Because the tails are heavy."}' }]);
     expect((await post('explain', { selection: '', slides: SLIDES })).status).toBe(400);
-    expect(await (await post('ask', { question: 'Why leptokurtic?', selection: '', slides: SLIDES, image: PNG })).json()).toEqual({ text: 'Because the tails are heavy.' });
+    expect(withoutUsage(await (await post('ask', { question: 'Why leptokurtic?', selection: '', slides: SLIDES, image: PNG })).json())).toEqual({ text: 'Because the tails are heavy.' });
     expect(message(calls()[0])[1].text).toContain('boxed and is asking about');
   });
 
@@ -959,5 +962,58 @@ describe('mapping a class into topics (#203)', () => {
     expect((await post('map', body)).status).toBe(200);
     // What Claude read was cut to the budget, not the 1 MB sent
     expect(calls()[0].stdin.length).toBeLessThan(400_000);
+  });
+});
+
+describe('usage counts (#208)', () => {
+  // The fake claude reports 2 + 2,900 tokens in (cache included) and 400 out for each run
+  const IN = 2_902;
+  const OUT = 400;
+  const PNG = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 7]).toString('base64url');
+
+  it('come back with every answer: the job’s kind, model, tokens, time and runs', async () => {
+    await start([reply({ questions: [goodQuestion()] })]);
+    const { usage } = await (await post('questions', { pages: SLIDES, count: 1 })).json();
+    expect(usage).toEqual([{ kind: 'practice-set', model: 'claude-opus-5-5', tokensIn: IN, tokensOut: OUT, ms: expect.any(Number), calls: 1 }]);
+    expect(usage[0].ms).toBeGreaterThan(0);
+  });
+
+  it('count an unusable answer that was asked for again, and come back with a failure too', async () => {
+    await start([{ result: 'not json' }, reply({ questions: [goodQuestion()] })]);
+    expect((await (await post('questions', { pages: SLIDES, count: 1 })).json()).usage).toMatchObject([{ tokensIn: 2 * IN, tokensOut: 2 * OUT, calls: 2 }]);
+    rmSync(join(dir, 'calls.jsonl'));
+    await start([{ result: 'not json' }, { result: 'still not' }]);
+    const failed = await post('questions', { pages: SLIDES, count: 1 });
+    expect(failed.status).toBe(502);
+    expect((await failed.json()).usage).toMatchObject([{ kind: 'practice-set', calls: 2 }]);
+  });
+
+  it('list each model a job used: a page Haiku couldn’t settle, read again by Sonnet', async () => {
+    const reading = JSON.stringify({ pictureText: '', figures: [], kinds: ['chemistry'], decorativeOnly: false, unsure: false, unsureWhy: '' });
+    await start([{ result: reading }, { result: reading }]);
+    const { usage } = await (await post('read', { text: 'Polar bonds', image: PNG })).json();
+    expect(usage.map((u) => [u.kind, u.model, u.calls])).toEqual([
+      ['read', 'claude-haiku-5-5', 1],
+      ['read', 'claude-sonnet-5-5', 1],
+    ]);
+  });
+
+  it('name mapping topics as such, on its own model', async () => {
+    const file = { id: 'file-1', title: 'Week 1', pages: [{ page: 1, text: 'Acids' }] };
+    await start([reply({ topics: [{ key: 'N1', name: 'Acids', summary: 'Proton donors.', sources: [{ file: 'F1', pages: [1] }] }] })]);
+    const { usage } = await (await post('map', { mode: 'full', files: [file] })).json();
+    expect(usage).toMatchObject([{ kind: 'map-topics', model: 'claude-sonnet-5-5', calls: 1 }]);
+  });
+
+  it('leave the helper’s own log with counts only: no page text, titles, ids, names or answers', async () => {
+    const SECRET = 'Zwitterion-Secret-7731';
+    await start([reply({ questions: [goodQuestion()] }), reply({ topics: [{ key: 'N1', name: `${SECRET} topic`, summary: SECRET, sources: [{ file: 'F1', pages: [1] }] }] })]);
+    await post('questions', { pages: [{ page: 21, text: `${SECRET} covalent` }], count: 1 });
+    await post('map', { mode: 'full', files: [{ id: `file-${SECRET}`, title: `${SECRET} week`, pages: [{ page: 1, text: SECRET }] }] });
+    expect(logs.length).toBeGreaterThan(0);
+    const logged = JSON.stringify(logs);
+    expect(logged).not.toContain(SECRET);
+    expect(logged).not.toContain('covalent');
+    expect(logged).not.toContain('electrons');
   });
 });

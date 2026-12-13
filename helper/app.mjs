@@ -9,13 +9,14 @@
 //
 // For each request: check it's JSON from our own site, check the Access token and find the person,
 // check the input, check their limits, run Claude Code with their own token, check the reply's
-// shape (retrying once), and answer. Logs are counts and errors only, never content.
+// shape (retrying once), and answer with the job's usage counts (#208). Logs are counts and errors only, never content.
 import { AccessError } from './access.mjs';
 import { ClaudeError, runClaude } from './claude.mjs';
 import { InputError, JOBS as QUIZ_JOBS, ReplyError, systemPrompt } from './jobs.mjs';
 import { MAP_JOB } from './mapping.mjs';
 import { validateWork, WorkError } from './queue.mjs';
 import { readPage } from './rounds.mjs';
+import { createMeter, JOB_KINDS, metered } from './usage.mjs';
 
 export const MAX_BODY = 512 * 1024;
 /** POST /ai/work: a section's pages with their pictures (about 100-300 KB each as PNG, base64url). */
@@ -227,16 +228,20 @@ export function createHelper(options) {
     used.set(person.label, today);
     busy.add(person.label);
 
+    // Every Claude Code run this request makes is counted, and the totals go back with the answer (#208)
+    const meter = createMeter();
+    const runCounted = metered(run, meter, JOB_KINDS[job] ?? job);
+    const usage = () => ({ usage: meter.summary() });
     try {
       // Reading a page now (#175): Haiku, then Sonnet if needed, exactly as the batch reads one
       if (JOBS[job].custom) {
         try {
-          const read = await readPage(input, person.token, person.label, { run, timeoutMs, command: options.command, extraEnv: options.extraEnv, log });
+          const read = await readPage(input, person.token, person.label, { run: runCounted, timeoutMs, command: options.command, extraEnv: options.extraEnv, log });
           attempts = 1;
-          return send(200, read);
+          return send(200, { ...read, ...usage() });
         } catch (err) {
-          if (err instanceof ClaudeError && err.code === 'timeout') return send(504, { error: err.message });
-          return send(502, { error: 'The page couldn’t be read. Try again.' });
+          if (err instanceof ClaudeError && err.code === 'timeout') return send(504, { error: err.message, ...usage() });
+          return send(502, { error: 'The page couldn’t be read. Try again.', ...usage() });
         }
       }
       const prompt = JOBS[job].prompt(input);
@@ -244,7 +249,7 @@ export function createHelper(options) {
       while (attempts < 2) {
         attempts += 1;
         try {
-          const text = await run({
+          const text = await runCounted({
             prompt,
             system: systemPrompt(),
             token: person.token,
@@ -257,14 +262,14 @@ export function createHelper(options) {
           });
           const answer = JOBS[job].check(text, input);
           // Say which model answered when one was asked for (comparing); other replies stay as they were
-          return send(200, body.model === undefined ? answer : { ...answer, model: chosen });
+          return send(200, { ...(body.model === undefined ? answer : { ...answer, model: chosen }), ...usage() });
         } catch (err) {
-          if (err instanceof ClaudeError && err.code === 'timeout') return send(504, { error: err.message });
+          if (err instanceof ClaudeError && err.code === 'timeout') return send(504, { error: err.message, ...usage() });
           if (!(err instanceof ReplyError || err instanceof ClaudeError)) throw err;
           lastProblem = err;
         }
       }
-      return send(502, { error: `The AI’s answer wasn’t usable, twice (${lastProblem?.message}). Try again.` });
+      return send(502, { error: `The AI’s answer wasn’t usable, twice (${lastProblem?.message}). Try again.`, ...usage() });
     } catch (err) {
       log({ at: now().toISOString(), job, person: person.label, error: err instanceof Error ? err.name : 'unknown' });
       return send(500, { error: 'Something went wrong in the AI helper.' });
