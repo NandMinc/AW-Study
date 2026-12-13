@@ -110,8 +110,11 @@ TypeScript, React 19, Vite 8 (with vite-plugin-pwa), Vitest, Playwright. Node 24
   checked on the device before use). Tasks 4, 5, 8 and 9 move it to the black box's jobs.
 - `src/ui/`: the screens (React). `route.ts` (hash routes, no router library), `store-context.ts`
   (the store reaches screens through React context). Two main pages behind `NavBar`: `ClassesScreen` (`#/`, the
-  home page; since #202 a stand-in class list, add and delete, until the black box's screens, #209) and
-  `SettingsScreen`. `page-motion.ts` (#149: which way a new screen slides in; App keys the screen's wrapper by
+  home page: each class one tap from its quiz, or from its files while it has no questions) and `SettingsScreen`.
+  Full-screen, with a back link (#209): `ClassScreen` (`#/class/<id>`: files, adding PDFs through `upload.ts`, which
+  reads and sorts their pages on the device; deleting) and `QuizScreen` (`#/class/<id>/quiz`). `quiz-run.ts` is the
+  quiz's logic apart from React (start from the device, mark choices, mark short answers at the end, save), tested
+  against the real store. `page-motion.ts` (#149: which way a new screen slides in; App keys the screen's wrapper by
   `pageKey`; browser tests run with reduced motion unless they test motion). `update.ts` (when a new version may
   reload the page: only when locked and idle; never mid-unlock or while unlocked, where a banner offers Reload and Lock
   applies it). `AiSettings` (#79: Settings' AI sign-in check). `MathText` (quiz text with LaTeX between `\(` `\)` or

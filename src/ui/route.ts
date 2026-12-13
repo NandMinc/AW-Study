@@ -1,20 +1,32 @@
-// Which screen to show, from the URL's hash: #/ (the class list, the home page) and #/settings. The black box rebuild
-// (#202) removed the prototype's screens (Tasks, a class's page, the slides, quizzes, Play, exam practice); the new
-// screens (#209) add their routes here. An old address shows "Page not found" with a way back.
+// Which screen to show, from the URL's hash: #/ (the class list, the home page), #/settings, a class's files
+// (#/class/<id>) and its quiz (#/class/<id>/quiz, #209). The prototype's other addresses (removed in #202) show
+// "Page not found" with a way back.
 // The hash keeps everything on one page (the service worker serves it offline) while the back button and reloads
 // still work. No router library.
 import { useEffect, useState } from 'react';
 
-export type Route = { name: 'classes' } | { name: 'settings' } | { name: 'not-found' };
+export type Route =
+  | { name: 'classes' }
+  | { name: 'settings' }
+  | { name: 'class'; courseId: string }
+  | { name: 'quiz'; courseId: string }
+  | { name: 'not-found' };
 
-const PATTERNS: [RegExp, () => Route][] = [
+const ID = '([A-Za-z0-9_-]+)';
+
+const PATTERNS: [RegExp, (m: RegExpExecArray) => Route][] = [
   [/^#?\/?$/, () => ({ name: 'classes' })],
   [/^#\/classes$/, () => ({ name: 'classes' })],
   [/^#\/settings$/, () => ({ name: 'settings' })],
+  [new RegExp(`^#/class/${ID}$`), (m) => ({ name: 'class', courseId: m[1]! })],
+  [new RegExp(`^#/class/${ID}/quiz$`), (m) => ({ name: 'quiz', courseId: m[1]! })],
 ];
 
 export function parseRoute(hash: string): Route {
-  for (const [pattern, make] of PATTERNS) if (pattern.test(hash)) return make();
+  for (const [pattern, make] of PATTERNS) {
+    const m = pattern.exec(hash);
+    if (m) return make(m);
+  }
   return { name: 'not-found' };
 }
 
@@ -24,6 +36,10 @@ export function href(route: Exclude<Route, { name: 'not-found' }>): string {
       return '#/';
     case 'settings':
       return '#/settings';
+    case 'class':
+      return `#/class/${route.courseId}`;
+    case 'quiz':
+      return `#/class/${route.courseId}/quiz`;
   }
 }
 
