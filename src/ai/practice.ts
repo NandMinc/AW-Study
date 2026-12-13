@@ -5,13 +5,13 @@
 // A topic's pages can come from several files, so they go to the AI numbered 1, 2, 3… in the order of the topic's
 // sources, and come back as page references through that same list (kept in the request, or in the job's sealed note).
 //
-// Which topics: a topic's first set is written when it comes within the lookahead (PRACTICE.lookahead). Until the
+// Which topics: a topic's first set is written when it comes within the lookahead (LOOKAHEAD). Until the
 // frontier exists (#205) that's the first topics by course position the student hasn't answered anything on yet, so
 // sets are written only as far ahead as the student has got, never a whole term at once. A refill follows a quiz: a
 // level with fewer unseen questions than PRACTICE.refillBelow gets more, as variants of questions already seen. Nothing
 // is retired here, so a topic never loses a level it had (the coverage rule).
 import { questionKey } from '../db/box';
-import { PRACTICE } from '../box/rules';
+import { LOOKAHEAD, PRACTICE } from '../box/rules';
 import { drawPagePng } from '../reading/scan';
 import type { Attempt, BoxStore, FilePage, Level, PageReading, PageRef, PracticeQuestion, PracticeQuestionInput, ReadingKind, Topic, TopicMap } from '../types/box';
 import { openPdf } from '../viewer/pdf';
@@ -45,7 +45,7 @@ export function practiceNeeds(map: TopicMap | null, questions: PracticeQuestion[
   const started = new Set(attempts.flatMap((a) => a.answers.map((x) => x.topicId)));
   const first: PracticeNeed[] = topics
     .filter((t) => !started.has(t.id))
-    .slice(0, PRACTICE.lookahead)
+    .slice(0, LOOKAHEAD)
     .filter((t) => !byTopic.has(t.id))
     .map((t) => ({ topicId: t.id, reason: 'first', mix: { choice: [...PRACTICE.choice], short: PRACTICE.short }, variantOf: noVariants() }));
 
