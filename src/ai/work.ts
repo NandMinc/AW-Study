@@ -16,6 +16,7 @@
 import { StoreError, type StudyStore } from '../db/store';
 import type { SentWork, WorkNote, WorkState } from '../db/work';
 import { keyedFingerprint, openResult } from '../lib/results-key';
+import { deviceTimeZone } from '../lib/studyDay';
 import type { MapMode } from '../types/box';
 import { CryptoError, type EncryptedRecord, type ResultsKey, type SealedResult } from '../types/crypto';
 import type { MadeQuestion } from './backend';
@@ -33,6 +34,8 @@ type Fetch = typeof fetch;
 export interface WorkOptions {
   fetcher?: Fetch;
   now?: () => Date;
+  /** The student's time zone, for the frontier's daily cap (default: this device's). */
+  timeZone?: string;
 }
 
 export interface WorkRound {
@@ -166,23 +169,26 @@ export async function queueMapping(store: StudyStore, courseId: string, options:
 
 /**
  * After a quiz ends (or a class is mapped): the class's practice sets are looked at in the next round, which sends what
- * they need. Null on a device without an account (write them now with writePracticeNow instead).
+ * they need. `priority`: topics to write first, needed now (an exam's chosen topics with no questions yet, #210). Null
+ * on a device without an account (write them now with writePracticeNow instead).
  */
-export async function requestPractice(store: StudyStore, courseId: string): Promise<boolean | null> {
+export async function requestPractice(store: StudyStore, courseId: string, options: { priority?: string[] } = {}): Promise<boolean | null> {
   if (!(await store.getSyncState())) return null;
   const state = await store.getWorkState();
   addPending(state, courseId);
+  if (options.priority?.length) state.priority = [...new Set([...(state.priority ?? []), ...options.priority])];
   await store.setWorkState(state);
   return true;
 }
 
 /** Sends the practice sets a pending class needs, a job per topic without one on its way. Gives the topics sent. */
-async function sendPractice(store: StudyStore, key: ResultsKey, accountId: string, state: WorkState, courseId: string, now: Date, fetcher: Fetch): Promise<string[]> {
+async function sendPractice(store: StudyStore, key: ResultsKey, accountId: string, state: WorkState, courseId: string, now: Date, timeZone: string, fetcher: Fetch): Promise<string[]> {
   if (!(await store.getCourse(courseId))) return [];
   const map = await store.getTopicMap(courseId);
   const questions = await store.listQuestions(courseId);
   const sent: string[] = [];
-  for (const need of practiceNeeds(map, questions, await store.listAttempts(courseId))) {
+  const when = { now, timeZone, priority: state.priority ?? [] };
+  for (const need of practiceNeeds(map, questions, await store.listAttempts(courseId), when)) {
     if (practiceOut(state, need.topicId)) continue;
     const topic = map!.topics.find((t) => t.id === need.topicId)!;
     const found = await topicPages(store, topic);
@@ -197,7 +203,7 @@ async function sendPractice(store: StudyStore, key: ResultsKey, accountId: strin
       id,
       accountId,
       publicKey: b64(key.publicKey),
-      neededBy: null,
+      neededBy: need.neededBy,
       note: packNote(await store.sealWorkNote(id, note)),
       reading: images.size ? 'full' : 'quick',
       pages: await Promise.all(pages.map(async (p, i) => ({ page: i + 1, fp: await keyedFingerprint(key, p.fingerprint), text: request.pages[i]!.text, image: images.has(i) ? b64(images.get(i)!) : null }))),
@@ -207,6 +213,7 @@ async function sendPractice(store: StudyStore, key: ResultsKey, accountId: strin
     if (res.status === 401 || res.status === 403) throw new WorkProblem('Sign in for AI to get your practice questions written.');
     if (!res.ok) throw new WorkProblem('The AI helper couldn’t take the work right now.');
     state.sent[id] = { kind: 'practice', courseId, topicId: topic.id, sentAt: now.toISOString() } satisfies SentWork;
+    state.priority = (state.priority ?? []).filter((t) => t !== topic.id); // on its way: no longer waiting to go first
     sent.push(topic.id);
   }
   return sent;
@@ -372,7 +379,7 @@ export async function workOnce(store: StudyStore, options: WorkOptions = {}): Pr
     // Practice sets for the classes waiting (a class with a mapping on its way waits for its new map)
     for (const courseId of [...(state.pending ?? [])]) {
       if (mappingOut(state, courseId)) continue;
-      round.practice.push(...(await sendPractice(store, key, accountId, state, courseId, now, fetcher)));
+      round.practice.push(...(await sendPractice(store, key, accountId, state, courseId, now, options.timeZone ?? deviceTimeZone(), fetcher)));
       state.pending = (state.pending ?? []).filter((c) => c !== courseId);
     }
   } catch (err) {
