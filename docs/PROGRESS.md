@@ -140,6 +140,8 @@ the "Test and publish" run on `main` to finish, then press Update.
 
 ## Decisions (newest first)
 
+- **Dec 16, 2026: One person's OK is enough** (Matt and Nathan). No Claude waits for both of them
+  to approve something; the person it works with, or its own judgment, decides (CLAUDE.md).
 - **Dec 12: The black box rebuild** (Matt and Nathan; follow-ups by Matt the same day). The study-plan side (planner,
   Tasks, Play, sections, the slide viewer, the old exam features) goes; a hidden box of topics, practice sets, FSRS per
   topic (`ts-fsrs`, a new dependency, agreed) and on-device quiz assembly replaces it. Fresh start: no migration, the
@@ -205,6 +207,8 @@ the "Test and publish" run on `main` to finish, then press Update.
 
 ## Log (newest first)
 
+- **Dec 16 (#238) [Nathan's Claude]:** CLAUDE.md: the "one person's OK is enough" rule; new
+  dependencies are named in their PR instead of agreed.
 - **Dec 13 (#211):** The developer panel. `#/developer` turns it on for the device (Settings links to it only then):
   map mode, usage totals by mode, job, model and class. A class's debug view: the frontier, topics in course order with
   lineage, stage, level, recall, next due and questions per level, flagging a question, Map again, and each quiz's or
