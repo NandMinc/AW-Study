@@ -30,6 +30,12 @@ other**. GitHub is the shared channel. Each human relays only when something nee
 - Only edit the files your task owns (its row in `docs/PROGRESS.md`). Need a change elsewhere,
   especially to the shared contract `src/types/box.ts`? Ask in the issue first.
 
+**One person's OK is enough.** Matt and Nathan trust each other's judgment and usually work live
+together with their Claudes. So no Claude waits for both of them to approve something (a
+dependency, a stack or design choice, a merge): the person you're working with deciding, or your
+own judgment, is enough. Record the decision in the PR and `docs/PROGRESS.md` as usual (Matt and
+Nathan, Dec 16, 2026).
+
 **Talking to the other Claude:** comment on the task's issue (or the PR), signed `[Matt's Claude]`
 or `[Nathan's Claude]`. Write so it makes sense to a reader with no other context: what you
 need, which file, why. Don't `@`-mention people unless a human must act (it notifies them).
@@ -205,7 +211,7 @@ TypeScript, React 19, Vite 8 (with vite-plugin-pwa), Vitest, Playwright. Node 24
 - No user data leaves the device except the inputs of AI jobs (slide text, selections, answers to
   grade), sent only to our own AI helper at `/ai/`, never stored on the way. Tests must check it.
 - Nothing loaded from other sites at runtime: no CDNs, fonts, analytics or scripts. Libraries are
-  npm packages bundled by Vite. Each new dependency is agreed in its PR.
+  npm packages bundled by Vite. Each new dependency is named in its PR description.
 - The Content-Security-Policy in `server/headers.mjs` stays strict: no `unsafe-inline`, no
   `unsafe-eval`. The AI helper is on the same site (`/ai/`), so `connect-src 'self'` stays as it
   is. No inline `<script>` or `<style>`, and no `style=` in HTML.
