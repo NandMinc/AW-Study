@@ -119,6 +119,7 @@ test('a class made on the PC reaches a new phone that joins; the phone’s class
     await server.connect(phone);
     await phone.goto('/');
     await phone.getByRole('button', { name: 'I already use Honed on another device' }).click();
+    await expect(phone.getByTestId('join-account')).toContainText('Each PDF comes across when it’s first needed.');
     const join = phone.getByRole('group', { name: 'Unlock your account’s data' });
     await join.getByLabel('Remember this device').setChecked(false);
     await join.getByLabel('Your passphrase').fill(PASSPHRASE);
