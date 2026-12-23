@@ -481,6 +481,21 @@ describe('sessions', () => {
     expect((await browser().send('DELETE', '/api/account')).status).toBe(401);
   });
 
+  it('answers a request without a session before its body arrives (#240)', async () => {
+    // Says 5 MB is coming but never sends it: the answer must not wait for it, or a stranger could fill the memory
+    const ask = (method, path) =>
+      new Promise((resolve, reject) => {
+        const req = httpRequest(base + path, { method, headers: { Origin: ORIGIN, 'Content-Type': 'application/json', 'Content-Length': 5_000_000 } });
+        const timer = setTimeout(() => (req.destroy(), resolve('no answer')), 1500);
+        req.on('response', (res) => (clearTimeout(timer), resolve(res.statusCode), req.destroy()));
+        req.on('error', (err) => (clearTimeout(timer), reject(err)));
+        req.flushHeaders();
+      });
+    expect(await Promise.all([ask('POST', '/api/changes'), ask('PUT', '/api/keyring'), ask('DELETE', '/api/account')])).toEqual([401, 401, 401]);
+    // Signing out needs no session, and still works without one
+    expect((await browser().send('POST', '/api/auth/signout')).status).toBe(200);
+  });
+
   it('never lets an answer be cached', async () => {
     const res = await browser().go('/api/me');
     expect(res.headers.get('cache-control')).toBe('no-store');
