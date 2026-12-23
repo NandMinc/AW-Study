@@ -8,6 +8,8 @@ import { fakePdf, testPages } from '../db/test-helpers';
 import type { Course, PracticeQuestionInput, Topic } from '../types/box';
 import { assembleExam } from '../box/exam';
 import { replay } from '../box/learner';
+// @ts-expect-error: the helper is plain JavaScript
+import { JOBS } from '../../helper/jobs.mjs';
 import { examSetup, markShortAnswers, MARK_PER_REQUEST, readiness, saveQuiz, startQuiz, toAnswered, type Given } from './quiz-run';
 
 const NOW = new Date('2026-12-12T18:00:00.000Z');
@@ -107,6 +109,23 @@ describe('a class’s quiz', () => {
     const withMarks = await saveQuiz(store, run, given.slice(0, 2), marks);
     expect(withMarks!.answers.map((a) => (a.form === 'short' ? a.mark : -1))).toEqual([0, 1]);
     expect(await saveQuiz(store, run, given.slice(0, 2), null)).toBeNull();
+  });
+
+  it('keeps what it sends for marking within the helper’s limits, however dense the pages', async () => {
+    const { course, fileId } = await classWithFile();
+    const dense = await store.addFile({ courseId: course.id, title: '', fileName: 'Textbook.pdf', data: fakePdf(), pages: testPages(MARK_PER_REQUEST, (n) => `Page ${n} `.padEnd(9_000, 'x')) });
+    await store.saveTopicMap(course.id, { mode: 'full', topics: [topic('t1', 0, fileId)], retired: [], fileIds: [fileId, dense.id] });
+    const added = await store.addQuestions(course.id, Array.from({ length: MARK_PER_REQUEST }, (_, i) => short('t1', i, dense.id, i + 1)));
+    const given: Given[] = added.map((q) => ({ form: 'short', questionId: q.id, typed: 'alpha', ms: 1000 }));
+    const ai = new FakeAiBackend();
+    const marks = await markShortAnswers(store, ai, given, new Map(added.map((q) => [q.id, q])));
+    expect(marks.size).toBe(added.length);
+    const sent = ai.calls.flatMap((c) => (c.job === 'gradeMany' ? [c.request] : []));
+    expect(sent.flatMap((r) => r.items.map((i) => i.question))).toEqual(added.map((q) => q.question));
+    for (const r of sent) {
+      expect(() => JOBS['grade-many'].validate(r)).not.toThrow(); // the helper's own check
+      for (const item of r.items) expect(r.slides.find((s) => s.page === item.page)!.text).toMatch(new RegExp(`^Page ${added.findIndex((q) => q.question === item.question) + 1} `));
+    }
   });
 
   it('saves the choices without the short answers when marking failed', async () => {

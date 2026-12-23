@@ -149,9 +149,9 @@ export function withPictures(pages: PracticePage[], images: Map<number, Uint8Arr
   return pages.map((p, i) => (images.has(i) ? { ...p, text: p.plain } : p));
 }
 
-/** The helper's limits on the questions job (helper/jobs.mjs LIMITS): characters a page and in all. */
-const PAGE_TEXT = 8_000;
-const TOTAL_TEXT = 120_000;
+/** The helper's limits on the text a job's pages carry (helper/jobs.mjs LIMITS): characters a page and in all. */
+export const PAGE_TEXT = 8_000;
+export const TOTAL_TEXT = 120_000;
 
 /** A topic's pages in the order of its sources (at most PRACTICE.maxPages, within the helper's text limits). */
 export function topicPages(store: BoxStore, topic: Topic): Promise<PracticePage[]> {

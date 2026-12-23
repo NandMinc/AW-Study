@@ -3,6 +3,7 @@
 // go to the AI, once, at the end (grade-many). Multiple choice is marked here on the spot, and again by the store
 // against the stored question when the attempt is saved.
 import type { AiBackend, Grade, SlideText } from '../ai/backend';
+import { PAGE_TEXT, TOTAL_TEXT } from '../ai/practice';
 import { usageRecords } from '../ai/usage';
 import { replay } from '../box/learner';
 import { assembleQuiz, questionPool, seeded, type Answered, type Assembly, type QuizInput } from '../box/quiz';
@@ -89,20 +90,30 @@ export async function markShortAnswers(store: BoxStore, ai: AiBackend, given: Gi
   const pagesOf = new Map<string, Promise<{ page: number; text: string }[]>>();
   const textOf = async (fileId: string, page: number) => {
     if (!pagesOf.has(fileId)) pagesOf.set(fileId, store.getFilePages(fileId).catch(() => []));
-    return (await pagesOf.get(fileId)!).find((p) => p.page === page)?.text ?? '';
+    return (await pagesOf.get(fileId)!).find((p) => p.page === page)?.text.slice(0, PAGE_TEXT) ?? '';
   };
-  for (let i = 0; i < sent.length; i += MARK_PER_REQUEST) {
-    const batch = sent.slice(i, i + MARK_PER_REQUEST);
+  for (let i = 0; i < sent.length; ) {
+    // As many answers as fit: MARK_PER_REQUEST, and their pages within what the helper takes in one request
+    const batch: typeof sent = [];
     // Pages from several files are numbered 1, 2, 3... in this request, so they can't be confused
     const numbered = new Map<string, number>();
     const slides: SlideText[] = [];
-    for (const { q } of batch) {
-      for (const ref of q.sources) {
+    let used = 0;
+    while (i < sent.length && batch.length < MARK_PER_REQUEST) {
+      const fresh = new Map<string, string>();
+      for (const ref of sent[i]!.q.sources) {
         const key = `${ref.fileId}#${ref.page}`;
-        if (numbered.has(key)) continue;
-        numbered.set(key, slides.length + 1);
-        slides.push({ page: slides.length + 1, text: await textOf(ref.fileId, ref.page) });
+        if (!numbered.has(key) && !fresh.has(key)) fresh.set(key, await textOf(ref.fileId, ref.page));
       }
+      const more = [...fresh.values()].reduce((n, t) => n + t.length, 0);
+      if (batch.length > 0 && used + more > TOTAL_TEXT) break;
+      used += more;
+      for (const [key, text] of fresh) {
+        numbered.set(key, slides.length + 1);
+        slides.push({ page: slides.length + 1, text });
+      }
+      batch.push(sent[i]!);
+      i += 1;
     }
     const items = batch.map(({ g, q }) => ({ question: q.question, points: q.points, answer: g.typed.trim(), page: numbered.get(`${q.sources[0]!.fileId}#${q.sources[0]!.page}`)! }));
     const { grades, usage } = await ai.gradeMany({ slides, items }, signal);
