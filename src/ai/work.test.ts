@@ -540,6 +540,22 @@ describe('practice sets in the background, end to end (#204)', () => {
     expect((await store.listUsage(course.id)).filter((u) => u.kind === 'read').map((u) => u.model).sort()).toEqual(['claude-haiku-5-5', 'claude-sonnet-5-5']);
   });
 
+  it('keeps a quiz that ends in the middle of a round (#240)', async () => {
+    await setUp();
+    const s = servers();
+    let quiz: Promise<unknown> | null = null;
+    const fetcher = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      if (String(input) === '/ai/results') {
+        quiz = requestPractice(store, course.id, { priority: ['t1'] });
+        await new Promise((resolve) => setTimeout(resolve, 20)); // long enough to be saved, were nothing in its way
+      }
+      return s.fetcher(input, init);
+    }) as typeof fetch;
+    await workOnce(store, { ...options(s), fetcher });
+    await quiz;
+    expect(await store.getWorkState()).toMatchObject({ pending: [course.id], priority: ['t1'] });
+  });
+
   it('asks for practice only on a device with an account', async () => {
     await setUp();
     await store.setSyncState(null);

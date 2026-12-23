@@ -314,6 +314,11 @@ export function createSync({ db, google, allowedEmails, appOrigin, filesDir, log
       if (req.headers.origin !== appOrigin) return json(403, { error: 'Requests must come from Honed itself.' });
       if (!/^application\/json\b/i.test(req.headers['content-type'] ?? '')) return json(415, { error: 'Send JSON.' });
     }
+    // Who's asking comes before the body (#240): a stranger's 8 MB is never read into memory. Only signing out works
+    // without a session (it clears the cookie)
+    const s = sessionOf(req);
+    const signingOut = url.pathname === '/api/auth/signout' && req.method === 'POST';
+    if (!s && !signingOut) return json(401, { error: 'Not signed in.' });
     let body = {};
     if (changing) {
       try {
@@ -322,15 +327,12 @@ export function createSync({ db, google, allowedEmails, appOrigin, filesDir, log
         return json(400, { error: 'Bad JSON.' });
       }
     }
-    const s = sessionOf(req);
     const signOutCookie = `${SESSION_COOKIE}=; Path=/api/; HttpOnly; SameSite=Lax; Max-Age=0${secure}`;
 
-    if (url.pathname === '/api/auth/signout' && req.method === 'POST') {
+    if (signingOut) {
       if (s) q.deleteSession.run(s.id);
       return json(200, { signedIn: false }, { 'Set-Cookie': signOutCookie });
     }
-
-    if (!s) return json(401, { error: 'Not signed in.' });
 
     if (url.pathname === '/api/devices' && req.method === 'GET') {
       const devices = q.devices.all(s.account_id).map((d) => ({ id: d.id, device: d.device, since: d.created_at, lastUsed: d.used_at, current: d.id === s.id }));

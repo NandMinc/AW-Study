@@ -142,6 +142,53 @@ describe('two devices of one account', () => {
     expect(await names(phone.store)).toEqual(['Art', 'Drama']);
   });
 
+  it('a change made in the middle of a round goes up with the next one (#240)', async () => {
+    const pc = await device();
+    const pcFetch = signedIn('nathan@example.com');
+    await startSync(pc.store, 'nathan@example.com', pcFetch);
+    await pc.store.createCourse(course('Before'));
+    // Saved just after the round has read what to send
+    const racing = {
+      ...pc.store,
+      ownChangesSince: async (seq) => {
+        const own = await pc.store.ownChangesSince(seq);
+        await pc.store.createCourse(course('During'));
+        return own;
+      },
+    };
+    await syncOnce(racing, pcFetch);
+    await syncOnce(pc.store, pcFetch);
+    const phone = await device();
+    const phoneFetch = signedIn('nathan@example.com');
+    const found = await startSync(phone.store, 'nathan@example.com', phoneFetch);
+    await joinWithKey(phone.store, 'nathan@example.com', found.account, pc.key, phoneFetch);
+    expect(await names(phone.store)).toEqual(['Before', 'During']);
+  });
+
+  it('sync turned off in the middle of a round stays off (#240)', async () => {
+    const pc = await device();
+    const pcFetch = signedIn('nathan@example.com');
+    await startSync(pc.store, 'nathan@example.com', pcFetch);
+    const off = async (path, init) => {
+      if (String(path).startsWith('/api/changes?')) await stopSync(pc.store);
+      return pcFetch(path, init);
+    };
+    expect(await syncOnce(pc.store, off)).toBeNull();
+    expect(await pc.store.getSyncState()).toBeNull();
+  });
+
+  it('remembers the latest change it has seen, for its clock after a restart (#240)', async () => {
+    const pc = await device();
+    const pcFetch = signedIn('nathan@example.com');
+    const made = Date.parse((await pc.store.createCourse(course('Art'))).createdAt);
+    await startSync(pc.store, 'nathan@example.com', pcFetch);
+    const phone = await device();
+    const phoneFetch = signedIn('nathan@example.com');
+    const found = await startSync(phone.store, 'nathan@example.com', phoneFetch);
+    await joinWithKey(phone.store, 'nathan@example.com', found.account, pc.key, phoneFetch);
+    expect((await phone.store.getSyncState()).seenAt).toBeGreaterThanOrEqual(made);
+  });
+
   it('another account sees nothing of it', async () => {
     const pc = await device();
     await pc.store.createCourse(course('Private'));

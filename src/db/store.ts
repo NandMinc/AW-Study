@@ -71,6 +71,8 @@ export interface StudyStore extends BoxStore, WorkStore {
   // --- Sync (#105, src/db/sync.ts, docs/SECURITY.md "Accounts and sync") ---
   getSyncState(): Promise<SyncState | null>;
   setSyncState(state: SyncState | null): Promise<void>;
+  /** Changes part of the state while sync is still on with this account; null (and nothing saved) if it isn't. */
+  patchSyncState(email: string, next: Partial<SyncState>): Promise<SyncState | null>;
   ownChangesSince(seq: number): Promise<ChangeRecord[]>;
   latestSeq(): Promise<number>;
   snapshotChanges(): Promise<ChangeRecord[]>;
@@ -307,12 +309,12 @@ function makeStore(db: HonedDb, device: string, deps: StoreDeps, keyringSaved: b
     exclusive,
     newId: deps.newId,
     changeAt,
-    seen: (at) => {
+    seen: async (at) => {
       seenAt = Math.max(seenAt, at);
-      void db.get('meta', 'sync').then((row) => {
-        const state = row?.value as SyncState | undefined;
-        if (state && state.seenAt < seenAt) return db.put('meta', { key: 'sync', value: { ...state, seenAt } });
-      });
+      const tx = db.transaction('meta', 'readwrite');
+      const state = (await tx.store.get('sync'))?.value as SyncState | undefined;
+      if (state && state.seenAt < seenAt) await tx.store.put({ key: 'sync', value: { ...state, seenAt } });
+      await tx.done;
     },
   });
 

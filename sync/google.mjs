@@ -18,6 +18,9 @@ export const GOOGLE = {
   keys: 'https://www.googleapis.com/oauth2/v3/certs',
 };
 
+/** How long Google may take to answer: without a limit a sign-in could hang for minutes. */
+const TIMEOUT_MS = 10_000;
+
 export class SignInError extends Error {
   constructor(message) {
     super(message);
@@ -49,7 +52,7 @@ export function googleClient({ clientId, clientSecret, redirectUri, endpoints = 
     // Google rotates its keys: reload when a token names one we don't have (at most once a minute),
     // and every hour anyway
     if ((!keys.has(kid) && now() - loadedAt > 60_000) || now() - loadedAt > 3_600_000) {
-      const res = await get(endpoints.keys);
+      const res = await get(endpoints.keys, { signal: AbortSignal.timeout(TIMEOUT_MS) });
       if (!res.ok) throw new SignInError('Couldn’t get Google’s keys.');
       const jwks = await res.json();
       keys = new Map((jwks?.keys ?? []).filter((k) => k.kid && k.kty === 'RSA').map((k) => [k.kid, createPublicKey({ key: k, format: 'jwk' })]));
@@ -89,6 +92,7 @@ export function googleClient({ clientId, clientSecret, redirectUri, endpoints = 
           grant_type: 'authorization_code',
           code_verifier: verifier,
         }).toString(),
+        signal: AbortSignal.timeout(TIMEOUT_MS),
       });
       const body = await res.json().catch(() => null);
       if (!res.ok || typeof body?.id_token !== 'string') throw new SignInError('Google didn’t accept the sign-in.');
