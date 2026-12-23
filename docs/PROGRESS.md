@@ -207,6 +207,8 @@ the "Test and publish" run on `main` to finish, then press Update.
 
 ## Log (newest first)
 
+- **Dec 22 (#244) [Nathan's Claude]:** The "I already use it on another device" screen no longer says PDFs come in a later
+  update: they've come across on demand since #108.
 - **Dec 22 (#242) [Nathan's Claude]:** Marking short answers keeps within the helper's limits: each page's text is cut to
   8,000 characters, as practice sets already do, and a batch is split before its pages pass 120,000. Before, one answer from
   a very dense page made marking fail every time, with no way round but saving without the short answers.

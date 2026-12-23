@@ -276,7 +276,7 @@ function JoinAccount({ onDone, onBack }: { onDone: () => void; onBack: () => voi
 
   return (
     <div className="stack" data-testid="join-account">
-      <p>Bring your classes, lectures, quizzes and notes from your other device. Slide PDFs come across in a later update.</p>
+      <p>Bring your classes, their questions and your quiz history from your other device. Each PDF comes across when it’s first needed.</p>
       {found.state === 'checking' && <p className="muted">Checking your account…</p>}
       {found.state === 'signed-out' && (
         <a className="button primary" href={signInUrl(JOIN_RETURN)}>
