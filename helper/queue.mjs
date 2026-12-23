@@ -300,7 +300,20 @@ export function createQueue(options) {
       // The device's note comes back beside the work, inside the sealed result: which deck and pages it was
       // With the usage counts of every round, failed tries included (#208)
       const output = { note: job.note ?? null, result: (r?.done ? r.output : r?.carry) ?? null, usage: job.meter.summary() };
-      const sealed = await seal(job.publicKey, job.accountId, job.id, new TextEncoder().encode(JSON.stringify(output)));
+      let sealed;
+      try {
+        sealed = await seal(job.publicKey, job.accountId, job.id, new TextEncoder().encode(JSON.stringify(output)));
+      } catch (err) {
+        // A public key of the right length that isn't a point on the curve: without this the job stayed "running",
+        // holding its pictures, and the other jobs of this tick waited (#240)
+        log({ work: 'seal failed', person: job.person, error: err instanceof Error ? err.name : 'unknown' });
+        job.state = 'failed';
+        job.error = 'The result couldn’t be sealed to this key.';
+        job.pages = null;
+        job.map = null;
+        job.carry = undefined;
+        return;
+      }
       results.set(key(job.person, job.id), { id: job.id, person: job.person, accountId: job.accountId, sealed, at: now() });
       job.state = 'done';
       job.pages = null; // the pictures aren't needed any more

@@ -164,6 +164,17 @@ describe('the queue', () => {
     expect(q2.resultsFor('nathan')).toEqual([]);
   });
 
+  it('a result that can’t be sealed fails its job, and the others carry on (#240)', async () => {
+    const q = queue({ rounds: rounds(['read']) });
+    const notAPoint = new Uint8Array(65);
+    notAPoint[0] = 4;
+    q.submit('nathan', { ...work('bad'), publicKey: notAPoint });
+    q.submit('nathan', work('good', 1, { from: 9 }));
+    await at(T0 + HOUR, q);
+    expect(q.get('nathan', 'bad')).toMatchObject({ state: 'failed', error: expect.stringMatching(/sealed/) });
+    expect(q.get('nathan', 'good').state).toBe('done');
+  });
+
   it('gives the device’s note back inside the sealed result, untouched', async () => {
     const q = queue({ rounds: rounds(['read']) });
     q.submit('nathan', { ...work('j'), note: 'c2VhbGVkLWJ5LXRoZS1kZXZpY2U' });

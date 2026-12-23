@@ -65,7 +65,7 @@ export interface SyncDeps {
   newId: () => string;
   changeAt: () => string;
   /** Called with the latest time applied, so the clock moves past it. */
-  seen: (at: number) => void;
+  seen: (at: number) => Promise<void>;
 }
 
 export function syncMethods({ db, key, device, seal, openAll, exclusive, newId, changeAt, seen }: SyncDeps) {
@@ -85,6 +85,20 @@ export function syncMethods({ db, key, device, seal, openAll, exclusive, newId, 
         await db.delete('meta', 'sync');
         await db.delete('meta', 'syncFiles'); // sync off: on again, every file is checked again
       } else await db.put('meta', { key: 'sync', value: state });
+    },
+
+    /**
+     * Changes part of the state, if sync is still on with this account; otherwise saves nothing and gives null. A round
+     * uses this (#240): its own copy of the state may be old by the time it saves (sync turned off meanwhile, a later
+     * `seenAt`).
+     */
+    async patchSyncState(email: string, next: Partial<SyncState>): Promise<SyncState | null> {
+      const tx = db.transaction('meta', 'readwrite');
+      const now = (await tx.store.get('sync'))?.value as SyncState | undefined;
+      const patched = now && now.email === email ? { ...now, ...next } : null;
+      if (patched) await tx.store.put({ key: 'sync', value: patched });
+      await tx.done;
+      return patched;
     },
 
     /** Files whose bytes are here but not yet on the server (#108). */
@@ -182,6 +196,7 @@ export function syncMethods({ db, key, device, seal, openAll, exclusive, newId, 
         let changed = 0;
         let newest = 0;
         for (const c of changes) {
+          newest = Math.max(newest, Date.parse(c.at)); // one already here counts too (sync off and on again)
           if (have.has(c.id) || (await db.getKeyFromIndex('changes', 'byId', c.id)) !== undefined) continue; // already here
           have.add(c.id);
           let current = latest.get(c.entityId);
@@ -203,9 +218,11 @@ export function syncMethods({ db, key, device, seal, openAll, exclusive, newId, 
           }
           const { seq: _seq, ...logged } = c;
           ops.push({ kind: 'log', row: await seal('changes', logged) });
-          newest = Math.max(newest, Date.parse(c.at));
         }
-        if (ops.length === 0) return 0;
+        if (ops.length === 0) {
+          if (newest) await seen(newest);
+          return 0;
+        }
         const names = [...new Set(ops.map((o) => (o.kind === 'log' ? 'changes' : o.store)))] as RecordStore[];
         const tx = db.transaction(names, 'readwrite');
         for (const o of ops) {
@@ -214,7 +231,7 @@ export function syncMethods({ db, key, device, seal, openAll, exclusive, newId, 
           else await tx.objectStore('changes').add(o.row as never);
         }
         await tx.done;
-        if (newest) seen(newest);
+        if (newest) await seen(newest);
         return changed;
       }),
   };

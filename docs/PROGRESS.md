@@ -209,7 +209,10 @@ the "Test and publish" run on `main` to finish, then press Update.
 
 - **Dec 22 (#240) [Nathan's Claude]:** Sync server: a request without a session is answered 401 before its body is read
   (it used to take up to 8 MB into memory first, from anyone); Google gets 10 s to answer a sign-in. `npm audit fix`
-  for cross-spawn and terser. Left: glob and minimatch through `vite-plugin-pwa`, build tools only (their fix is a
+  for cross-spawn and terser. Also from the audit, each with a test that failed first: a change saved in the middle of a
+  sync round is no longer skipped for good; sync turned off mid-round stays off; the clock's `seenAt` survives a round;
+  a quiz that ends during a background work round is kept (work state changes take turns); a result that can't be sealed
+  fails its job instead of leaving it "running". Left: glob and minimatch through `vite-plugin-pwa`, build tools only (their fix is a
   breaking downgrade).
 - **Dec 16 (#238) [Nathan's Claude]:** CLAUDE.md: the "one person's OK is enough" rule; new
   dependencies are named in their PR instead of agreed.

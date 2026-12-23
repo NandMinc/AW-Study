@@ -174,6 +174,9 @@ export async function fetchSealedFile(store: StudyStore, fileId: string, kind: '
 
 // --- Rounds ---
 
+/** Sync was turned off (or moved to another account) while a round was running: the round just stops. */
+class TurnedOff extends Error {}
+
 /** What a round did: null if sync is off on this device. `changed`: records changed here by other devices. */
 export type RoundResult = { state: SyncState; changed: number } | null;
 
@@ -183,8 +186,9 @@ export async function syncOnce(store: StudyStore, fetcher: Fetch = fetch, now: (
   if (!state) return null;
   let changed = 0;
   const save = async (next: Partial<SyncState>) => {
-    state = { ...state!, ...next };
-    await store.setSyncState(state);
+    const saved = await store.patchSyncState(state!.email, next);
+    if (!saved) throw new TurnedOff();
+    state = saved;
   };
   try {
     // The keyring
@@ -207,9 +211,9 @@ export async function syncOnce(store: StudyStore, fetcher: Fetch = fetch, now: (
     // Up
     const own = await store.ownChangesSince(state.pushedSeq);
     if (own.length) {
-      const upTo = await store.latestSeq();
       await pushChanges(fetcher, await store.sealForSync(own));
-      await save({ pushedSeq: upTo });
+      // Up to the last one sent, not the newest there is: one saved meanwhile goes up next round (#240)
+      await save({ pushedSeq: Math.max(...own.map((c) => c.seq!)) });
     }
 
     // Down
@@ -222,7 +226,8 @@ export async function syncOnce(store: StudyStore, fetcher: Fetch = fetch, now: (
     await uploadFiles(store, fetcher);
     await save({ lastSyncAt: now().toISOString(), lastError: null });
   } catch (err) {
-    await save({ lastError: err instanceof Error ? err.message : String(err) });
+    if (err instanceof TurnedOff) return null;
+    await store.patchSyncState(state.email, { lastError: err instanceof Error ? err.message : String(err) });
     throw err;
   }
   return { state, changed };

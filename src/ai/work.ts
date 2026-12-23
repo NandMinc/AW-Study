@@ -125,6 +125,18 @@ export function forgetResultsKeys(store: StudyStore) {
   keys.delete(store);
 }
 
+const turns = new WeakMap<StudyStore, Promise<unknown>>();
+
+/**
+ * Each of these reads the work state, talks to the helper and saves the state again, so they take turns (#240): a quiz
+ * ending in the middle of a round was forgotten when the round saved its own older copy.
+ */
+function oneAtATime<T>(store: StudyStore, run: () => Promise<T>): Promise<T> {
+  const mine = (turns.get(store) ?? Promise.resolve()).then(run);
+  turns.set(store, mine.catch(() => {}));
+  return mine;
+}
+
 /** Whether this topic already has a practice set on its way. */
 const practiceOut = (state: WorkState, topicId: string) => Object.values(state.sent).some((w) => w.kind === 'practice' && w.topicId === topicId && !w.failedAt);
 const addPending = (state: WorkState, courseId: string) => {
@@ -154,7 +166,11 @@ async function sendMapping(store: StudyStore, key: ResultsKey, accountId: string
  * with mapClass instead); otherwise the job id, or null when there's nothing new or a mapping is already on its way
  * (it will be followed by another when it comes back from an older map). Problems are thrown as Error messages.
  */
-export async function queueMapping(store: StudyStore, courseId: string, options: WorkOptions & { mode?: MapMode; fileIds?: string[] } = {}): Promise<string | null> {
+export function queueMapping(store: StudyStore, courseId: string, options: WorkOptions & { mode?: MapMode; fileIds?: string[] } = {}): Promise<string | null> {
+  return oneAtATime(store, () => queueMappingNow(store, courseId, options));
+}
+
+async function queueMappingNow(store: StudyStore, courseId: string, options: WorkOptions & { mode?: MapMode; fileIds?: string[] }): Promise<string | null> {
   const fetcher = options.fetcher ?? fetch;
   const now = (options.now ?? (() => new Date()))();
   if (!(await store.getSyncState())) return null;
@@ -174,11 +190,13 @@ export async function queueMapping(store: StudyStore, courseId: string, options:
  */
 export async function requestPractice(store: StudyStore, courseId: string, options: { priority?: string[] } = {}): Promise<boolean | null> {
   if (!(await store.getSyncState())) return null;
-  const state = await store.getWorkState();
-  addPending(state, courseId);
-  if (options.priority?.length) state.priority = [...new Set([...(state.priority ?? []), ...options.priority])];
-  await store.setWorkState(state);
-  return true;
+  return oneAtATime(store, async () => {
+    const state = await store.getWorkState();
+    addPending(state, courseId);
+    if (options.priority?.length) state.priority = [...new Set([...(state.priority ?? []), ...options.priority])];
+    await store.setWorkState(state);
+    return true;
+  });
 }
 
 /** Sends the practice sets a pending class needs, a job per topic without one on its way. Gives the topics sent. */
@@ -356,7 +374,11 @@ async function checkSent(state: WorkState, now: Date, fetcher: Fetch): Promise<{
  * One round of background work. Null on a device without an account (sync off): nothing is sent. Problems are kept in
  * the work state (for Settings) and given back, never thrown.
  */
-export async function workOnce(store: StudyStore, options: WorkOptions = {}): Promise<WorkRound | null> {
+export function workOnce(store: StudyStore, options: WorkOptions = {}): Promise<WorkRound | null> {
+  return oneAtATime(store, () => workOnceNow(store, options));
+}
+
+async function workOnceNow(store: StudyStore, options: WorkOptions): Promise<WorkRound | null> {
   const fetcher = options.fetcher ?? fetch;
   const now = (options.now ?? (() => new Date()))();
   if (!(await store.getSyncState())) return null;
