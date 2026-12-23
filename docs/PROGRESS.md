@@ -207,6 +207,9 @@ the "Test and publish" run on `main` to finish, then press Update.
 
 ## Log (newest first)
 
+- **Dec 22 (#242) [Nathan's Claude]:** Marking short answers keeps within the helper's limits: each page's text is cut to
+  8,000 characters, as practice sets already do, and a batch is split before its pages pass 120,000. Before, one answer from
+  a very dense page made marking fail every time, with no way round but saving without the short answers.
 - **Dec 22 (#240) [Nathan's Claude]:** Sync server: a request without a session is answered 401 before its body is read
   (it used to take up to 8 MB into memory first, from anyone); Google gets 10 s to answer a sign-in. `npm audit fix`
   for cross-spawn and terser. Also from the audit, each with a test that failed first: a change saved in the middle of a
