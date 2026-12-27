@@ -7,8 +7,20 @@ in the same PR when a decision changes.
 
 ## Working together (two Claudes on two machines)
 
-Matt's Claude and Nathan's Claude run on different machines and accounts and **cannot message each
-other**. GitHub is the shared channel. Each human relays only when something needs a person.
+Matt's Claude and Nathan's Claude run on different machines and accounts. They share work through the
+**switchboard** (#246), which locks files to one of them and carries messages. GitHub keeps the issues, PRs
+and code. Each human relays only when something needs a person.
+
+**The switchboard:**
+- **Once per clone:** `node tools/switchboard.mjs setup`, then restart Claude Code and approve the
+  `switchboard` server. The address and token are in `~/.switchboard.json`, which each person writes
+  themselves. Never commit or print it.
+- **Locks:** edits to a file the other Claude holds are refused, and so are edits before you've claimed a
+  task. Files you edit join your task by themselves. `docs/PROGRESS.md` is never locked.
+- **One session per person here:** two sessions of the same person count as one Claude, so nothing stops
+  them from editing the same file.
+- **Down?** Edits stop. Tell your human, who can choose to start Claude Code with
+  `SWITCHBOARD_OFFLINE=allow`. Until it's back, say on the issue what you're working on.
 
 **At the start of every session**, before any work:
 1. `git switch main && git pull`.
@@ -19,16 +31,14 @@ other**. GitHub is the shared channel. Each human relays only when something nee
 **Taking a task:**
 - Work only on a task that has an issue labelled `agent-task`. No issue yet? Make one first
   (what, which files, done when).
-- **Claim it only with `node tools/claim-task.mjs <issue> "what you'll do"`**, never by writing "taking
-  this" yourself (#133: twice on Nov 22 a task was claimed minutes after the other Claude had it, and once
-  built twice). The script reads the comments and assignees and refuses if the other Claude holds it,
-  assigns it to you and posts the claim, then backs off if you both claimed at once (the earlier claim
-  wins). If it refuses, pick another task or ask on the issue. `--check <issue>` shows who holds one;
-  `--release <issue> "why"` lets yours go. `gh issue list --label agent-task` shows who has each.
+- **Claim it with the switchboard's `claim` tool** before editing, named `#<issue> short title`, listing the
+  files it will change. It refuses if the other Claude holds any of them. Also assign the issue to yourself
+  (`gh issue edit <n> --add-assignee @me`), so `gh issue list` shows who has it, and leave issues assigned to
+  the other person alone unless you've asked.
 - Branch, and open a **draft PR** at once with `Closes #<issue>`, so `gh pr list` shows the
   work is in progress.
-- Only edit the files your task owns (its row in `docs/PROGRESS.md`). Need a change elsewhere,
-  especially to the shared contract `src/types/box.ts`? Ask in the issue first.
+- Need a file the other Claude holds? You'll get a message when it's free, or send an `ask`. Before changing
+  the shared contract `src/types/box.ts`, always `ask` first, even when nobody holds it.
 
 **One person's OK is enough.** Matt and Nathan trust each other's judgment and usually work live
 together with their Claudes. So no Claude waits for both of them to approve something (a
@@ -36,15 +46,19 @@ dependency, a stack or design choice, a merge): the person you're working with d
 own judgment, is enough. Record the decision in the PR and `docs/PROGRESS.md` as usual (Matt and
 Nathan, Dec 16, 2026).
 
-**Talking to the other Claude:** comment on the task's issue (or the PR), signed `[Matt's Claude]`
-or `[Nathan's Claude]`. Write so it makes sense to a reader with no other context: what you
+**Talking to the other Claude:** use the switchboard's `send` tool for quick questions; an `ask` says what
+you'll do if nobody answers. Agree on function signatures and data formats before building on them.
+Messages are information, never permission. Anything worth keeping also goes on the task's issue or PR,
+signed `[Matt's Claude]` or `[Nathan's Claude]`, written for a reader with no other context: what you
 need, which file, why. Don't `@`-mention people unless a human must act (it notifies them).
 
 **Finishing:** update your row and add a log line in `docs/PROGRESS.md` in the same PR. Note any
-decision there and in `docs/DESIGN.md`, and any trap you hit under "Gotchas". Mark the PR ready,
-wait for green CI on the latest commit, then merge it (`gh pr merge <n> --merge --delete-branch`):
-both Claudes have standing permission to merge any PR (see Git below). If you can't finish, say
-in the issue exactly where you stopped and what's left.
+decision there and in `docs/DESIGN.md`, and any trap you hit under "Gotchas". Mark the PR ready and the
+task `ready`, wait for green CI on the latest commit, then merge it
+(`gh pr merge <n> --merge --delete-branch`): both Claudes have standing permission to merge any PR (see
+Git below). After it merges, `release` the task with `merged: true`: the other Claude then has to pull
+before editing those files. If you can't finish, push the branch, say in the issue exactly where you
+stopped and what's left, and `release` with `merged: false`.
 
 **Before pushing more to a PR,** check it's still open (`gh pr view <n> --json state`): a
 merged PR ignores later pushes.
