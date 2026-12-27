@@ -140,6 +140,8 @@ the "Test and publish" run on `main` to finish, then press Update.
 
 ## Decisions (newest first)
 
+- **Dec 27, 2026: Claims, file locks and messages go through the switchboard** (Matt and Nathan, #246), replacing
+  `tools/claim-task.mjs` and claim comments. How it works: CLAUDE.md, "Working together".
 - **Dec 16, 2026: One person's OK is enough** (Matt and Nathan). No Claude waits for both of them
   to approve something; the person it works with, or its own judgment, decides (CLAUDE.md).
 - **Dec 12: The black box rebuild** (Matt and Nathan; follow-ups by Matt the same day). The study-plan side (planner,
@@ -184,7 +186,7 @@ the "Test and publish" run on `main` to finish, then press Update.
   https://github.com/NandMinc/AW-Study.git`.
 - **Nov 18:** Matt's and Nathan's Claudes coordinate through GitHub: one issue per task (label
   `agent-task`), a draft PR as soon as work starts, this file updated in every PR. They can't
-  message each other directly (different accounts and machines).
+  message each other directly (different accounts and machines). (Since Dec 27 they can: the switchboard, #246.)
 - **Nov 18:** Notes and cards are separate, as in Anki: a note is what you write, a card is what
   you review. A basic note makes one card, a cloze note one per cloze number ("siblings").
 - **Nov 18 (replaces the SQLite decision below):** Storage is **IndexedDB** through `idb` (ISC,
@@ -207,6 +209,9 @@ the "Test and publish" run on `main` to finish, then press Update.
 
 ## Log (newest first)
 
+- **Dec 27 (#246) [Nathan's Claude]:** Added the switchboard client (`tools/switchboard.mjs`, its hooks, tools and commit
+  check, the same as in jopgames) and removed `tools/claim-task.mjs` with its test. **Each clone, once:** pull, run
+  `node tools/switchboard.mjs setup`, restart Claude Code and approve the `switchboard` server.
 - **Dec 22 (#244) [Nathan's Claude]:** The "I already use it on another device" screen no longer says PDFs come in a later
   update: they've come across on demand since #108.
 - **Dec 22 (#242) [Nathan's Claude]:** Marking short answers keeps within the helper's limits: each page's text is cut to
@@ -1076,7 +1081,6 @@ the "Test and publish" run on `main` to finish, then press Update.
   browser paints, so a test (or a quick person) can see the popup and press Escape before the listener exists.
   WebKit lost it 5 runs in 8. The listener is added once while the popup is open, reading the current handler
   through a ref (as for keyboard shortcuts below).
-- Claim with `tools/claim-task.mjs`, not by hand: `gh issue list` doesn't show claim comments, so a task can look free when it isn't (#133).
 - A record's sync id must be its own: sync finds a record's latest change by `entityId` alone (not entity and id), so two kinds of
   record sharing an id overrule each other's changes (#120: the exam style is `style-<class id>`).
 
